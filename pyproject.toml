@@ -6,6 +6,7 @@ build-backend = "setuptools.build_meta"
 name = "freecell"
 version = "0.1.0"
 description = "FreeCell game and solver for the GNOME desktop"
+readme = "README.md"
 requires-python = ">=3.12"
 license = "GPL-3.0-or-later"
 license-files = ["LICENSE"]
