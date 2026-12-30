@@ -13,8 +13,9 @@ def colour(text: str) -> Gdk.RGBA:
 
 RED = colour("#c01c28")
 BLACK = colour("#241f31")
-PAPER = colour("#ffffff")
-COURT = colour("#f6f0dc")
+# Paper and court card panel, for the light and dark themes.
+PAPER = {False: colour("#ffffff"), True: colour("#dedcd8")}
+COURT = {False: colour("#f6f0dc"), True: colour("#cfc7ac")}
 EDGE = colour("rgba(0,0,0,0.35)")
 MARK = colour("rgba(255,255,255,0.28)")
 CORNER = 0.07  # corner radius as a share of card width
@@ -56,10 +57,12 @@ def draw_suit(snapshot, which, x, y, size, rgba):
 class CardArt:
     """Draws cards at one size, keeping each drawing to use again."""
 
-    def __init__(self, widget: Gtk.Widget, width: float, height: float):
+    def __init__(self, widget: Gtk.Widget, width: float, height: float,
+                 dark: bool):
         self.width = width
         self.height = height
         self._widget = widget
+        self._dark = dark
         self._drawn: dict[int, Gsk.RenderNode] = {}
 
     def draw(self, snapshot, card: int, x: float, y: float):
@@ -77,10 +80,10 @@ class CardArt:
         ink = RED if is_red(card) else BLACK
         shape = rounded(0, 0, w, h, w * CORNER)
         snapshot.push_rounded_clip(shape)
-        snapshot.append_color(PAPER, shape.bounds)
+        snapshot.append_color(PAPER[self._dark], shape.bounds)
         if rank(card) > 10:
             panel = Graphene.Rect().init(w * 0.14, h * 0.32, w * 0.72, h * 0.6)
-            snapshot.append_color(COURT, panel)
+            snapshot.append_color(COURT[self._dark], panel)
         snapshot.pop()
         outline(snapshot, 0, 0, w, h, w * CORNER, max(1, w * 0.01), EDGE)
 

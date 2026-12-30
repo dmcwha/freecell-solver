@@ -22,13 +22,28 @@ def pump(until=lambda: False, timeout=0.05):
 
 
 @pytest.fixture
-def window():
+def open_window(tmp_path):
+    """Opens windows that keep their files in a temporary folder."""
+    from freecell.storage import Store
     from freecell_gtk.window import Window
 
     Gtk.Settings.get_default().props.gtk_enable_animations = False
-    w = Window(deal_number=1)
-    w.present()
-    assert pump(lambda: w.board.get_width() > 0, 5)
-    yield w
-    w.close()
+    opened = []
+
+    def open_one(deal_number=None):
+        w = Window(store=Store(tmp_path), deal_number=deal_number)
+        opened.append(w)
+        w.present()
+        assert pump(lambda: w.board.get_width() > 0, 5)
+        return w
+
+    yield open_one
+    for w in opened:
+        w.close()
     pump()
+    Adw.StyleManager.get_default().set_color_scheme(Adw.ColorScheme.DEFAULT)
+
+
+@pytest.fixture
+def window(open_window):
+    return open_window(deal_number=1)

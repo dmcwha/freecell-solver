@@ -56,10 +56,21 @@ solution. Python, GTK4 and libadwaita. Tests are written before the code.
   remembered, so following a solution never solves twice.
 
 ### 5. Polish and packaging
-- Statistics, saved games, dark mode, preferences, accessibility labels.
-- Remember the two menu switches between runs.
-- Flatpak, desktop entry and icon. Keep Flathub possible: settle the app ID,
-  licence and card artwork rights before publishing.
+
+In the game (done):
+- The game in progress is saved after every move and carries on at the next start.
+- Statistics. Leaving a game that was played counts as a loss, unless "Go Back" is
+  used. Restarting the same deal doesn't, and games the solution played in are left
+  out altogether.
+- Preferences: safe cards, dead ends, and a light, dark or system theme. The
+  solution speed and window size are remembered too.
+- Screen readers are told about moves, selections, hints and dead ends.
+- Files are in `~/.local/share/freecell-solver`. A damaged one is set aside as
+  `.damaged` and the game starts without it.
+
+Packaging (to do):
+- Flatpak, desktop entry and icon. Keep Flathub possible: settle the app ID and
+  licence before publishing.
 
 ## Testing
 - pytest, plus Hypothesis for rules that must hold in every position.

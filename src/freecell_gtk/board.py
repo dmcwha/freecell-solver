@@ -6,10 +6,11 @@ from freecell.cards import make_card
 from freecell.layout import Layout
 from freecell.position import Move, Place, column, foundation
 from freecell.session import COLUMN_ROW, TOP_ROW, Selection, Session, move_cursor
+from freecell.speech import describe, describe_move
 
 from .card_art import CORNER, MARK, CardArt, colour, draw_suit, outline
 
-TABLE = colour("#26654b")
+TABLE = {False: colour("#26654b"), True: colour("#173d2e")}  # keyed by dark theme
 SELECTED = colour("#f8e45c")
 CURSOR = colour("#99c1f1")
 HINT = colour("#ff7800")
@@ -37,7 +38,10 @@ class Board(Gtk.Widget):
     }
 
     def __init__(self, session: Session):
-        super().__init__(focusable=True, hexpand=True, vexpand=True)
+        # As an application, the table gets its keys even with a screen reader on.
+        super().__init__(focusable=True, hexpand=True, vexpand=True,
+                         accessible_role=Gtk.AccessibleRole.APPLICATION)
+        self.last_spoken = ""
         self.update_property([Gtk.AccessibleProperty.LABEL], ["FreeCell table"])
         self.session = session
         self.layout = Layout(0, 0)
@@ -45,6 +49,8 @@ class Board(Gtk.Widget):
         self.hint: Move | None = None
         self._cursor_shown = False
         self._art: CardArt | None = None
+        self._style = Adw.StyleManager.get_default()
+        self._style_watch = self._style.connect("notify::dark", self._on_dark)
 
         self._grabbed: Selection | None = None  # pressed, and may become a drag
         self._pressed_at: tuple[Place, int] | None = None
@@ -79,28 +85,56 @@ class Board(Gtk.Widget):
         def switch():
             self.session = session
         self._change(switch)
+        self.say(f"Deal {session.deal_number}")
 
     def play(self, move: Move):
-        self._change(lambda: self.session.play(move))
+        self._change_aloud(lambda: self.session.play(move))
 
     def click(self, place: Place, count: int = 1) -> bool:
-        return self._change(lambda: self.session.click(place, count))
+        return self._change_aloud(lambda: self.session.click(place, count))
 
     def send_home(self, place: Place) -> bool:
-        return self._change(lambda: self.session.send_home(place))
+        return self._change_aloud(lambda: self.session.send_home(place))
 
     def show_hint(self, move: Move | None):
         self.hint = move
         self.queue_draw()
+        if move is not None:
+            self.say(f"Hint: {describe_move(self.session.position, move)}")
 
     def undo(self):
         self._change(self.session.undo)
+        self.say("Undone")
 
     def redo(self):
         self._change(self.session.redo)
+        self.say("Redone")
 
-    def restart(self):
-        self._change(self.session.restart)
+    def say(self, text: str):
+        """Have a screen reader, if there is one, say something."""
+        self.last_spoken = text
+        self.announce(text, Gtk.AccessibleAnnouncementPriority.MEDIUM)
+
+    def close(self):
+        """Stop following the theme. Call when finished with the table."""
+        self._style.disconnect(self._style_watch)
+
+    def _change_aloud(self, action):
+        """Make a change and say what moved or was selected."""
+        before, selected = self.session.position, self.session.selection
+        result = self._change(action)
+        if self.session.position != before:
+            text = describe_move(before, self.session.last_move)
+            automatic = len(self.session.automatic_cards)
+            if automatic:
+                text += (f", then {automatic} card{'s' if automatic > 1 else ''} "
+                         "to foundations")
+            self.say(text)
+        elif self.session.selection is not None:
+            self.say(f"Selected {describe(before, self.session.selection)}")
+        elif selected is not None:
+            self.say("Nothing selected")
+        return result
 
     def _change(self, action):
         """Do something to the game, then glide cards from where they were.
@@ -261,6 +295,7 @@ class Board(Gtk.Widget):
             self.cursor = Selection(self.cursor.place, 1)  # the cards have changed
         if key in _DIRECTIONS:
             self.cursor = move_cursor(position, self.cursor, _DIRECTIONS[key])
+            self.say(describe(position, self.cursor))
         elif key in _CONFIRM:
             if self.click(*self.cursor):
                 self.cursor = Selection(self.cursor.place, 1)
@@ -288,7 +323,7 @@ class Board(Gtk.Widget):
         if (width, height) == (self.layout.width, self.layout.height):
             return
         old, self.layout = self.layout, Layout(width, height)
-        self._art = CardArt(self, self.layout.card_width, self.layout.card_height)
+        self._new_art()
         if self._glide_from:
             # Keep cards on their way, from the matching point on the new layout.
             before = old.rect(self.session.position, TOP_ROW[0])
@@ -298,10 +333,19 @@ class Board(Gtk.Widget):
                 card: (after.x + (x - before.x) * scale, after.y + (y - before.y) * scale)
                 for card, (x, y) in self._glide_from.items()}
 
+    def _new_art(self):
+        self._art = CardArt(self, self.layout.card_width, self.layout.card_height,
+                            self._style.get_dark())
+
+    def _on_dark(self, *_):
+        self._new_art()
+        self.queue_draw()
+
     def do_snapshot(self, snapshot):
         position = self.session.position
         snapshot.append_color(
-            TABLE, Graphene.Rect().init(0, 0, self.get_width(), self.get_height()))
+            TABLE[self._style.get_dark()],
+            Graphene.Rect().init(0, 0, self.get_width(), self.get_height()))
         for place in TOP_ROW + COLUMN_ROW:
             self._draw_place(snapshot, place)
 

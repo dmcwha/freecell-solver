@@ -1,5 +1,6 @@
 """Everything about playing one deal that doesn't depend on how it is shown."""
 
+import math
 import time
 from typing import NamedTuple
 
@@ -30,6 +31,8 @@ class Session:
     def _begin(self):
         self._game = Game(deal(self.deal_number))
         self.selection: Selection | None = None
+        self.assisted = False  # the solution was used to play some of it
+        self.counted = False  # already in the statistics
         self._started = False
         self._paused = False
         self._banked = 0.0  # time played before the clock last started running
@@ -46,6 +49,15 @@ class Session:
     @property
     def automatic_cards(self) -> tuple[int, ...]:
         return self._game.automatic_cards
+
+    @property
+    def last_move(self) -> Move | None:
+        return self._game.last_move
+
+    @property
+    def was_played(self) -> bool:
+        """Whether any move was made, even if it has been undone."""
+        return self.can_undo or self.can_redo
 
     @property
     def can_undo(self) -> bool:
@@ -112,6 +124,46 @@ class Session:
 
     def restart(self) -> None:
         self._begin()
+
+    # --- saving ---
+
+    def save(self) -> dict:
+        """Everything needed to carry on later, ready for JSON."""
+        moves, current = self._game.record()
+        return {
+            "deal": self.deal_number,
+            "moves": [[*move.source, *move.dest, move.count, auto]
+                      for move, auto in moves],
+            "current": current,
+            "elapsed": self.elapsed,
+            "assisted": self.assisted,
+            "counted": self.counted,
+        }
+
+    @classmethod
+    def load(cls, data: dict, clock=time.monotonic) -> "Session":
+        """The game that save() was called on, with its timer paused.
+
+        Raises ValueError if data doesn't describe a possible game.
+        """
+        try:
+            session = cls(data["deal"], clock=clock)
+            for source, i, dest, j, count, auto in data["moves"]:
+                session._game.play(Move(Place(source, i), Place(dest, j), count), auto)
+            current, elapsed = data["current"], float(data["elapsed"])
+            made = len(data["moves"])
+            if not (0 <= current <= made and math.isfinite(elapsed) and elapsed >= 0):
+                raise ValueError("impossible progress")
+            for _ in range(made - current):
+                session._game.undo()
+            session.assisted = bool(data["assisted"])
+            session.counted = bool(data["counted"])
+        except (KeyError, TypeError, IndexError) as error:
+            raise ValueError(f"not a saved game: {error!r}") from error
+        session._banked = elapsed
+        session._started = made > 0
+        session._paused = True
+        return session
 
     # --- timer ---
 

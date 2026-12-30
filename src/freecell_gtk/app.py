@@ -1,8 +1,11 @@
 """Starts the app."""
 
 import sys
+from pathlib import Path
 
-from gi.repository import Adw
+from gi.repository import Adw, GLib
+
+from freecell.storage import Store
 
 from .window import Window
 
@@ -18,6 +21,7 @@ ACCELERATORS = {
     "win.hint": ["<Control>h"],
     "win.solution": ["<Control>s"],
     "win.play-pause": ["<Control>p"],
+    "win.preferences": ["<Control>comma"],
     "win.shortcuts": ["<Control>question"],
     "window.close": ["<Control>w", "<Control>q"],
 }
@@ -30,7 +34,11 @@ class App(Adw.Application):
             self.set_accels_for_action(action, keys)
 
     def do_activate(self):
-        (self.get_active_window() or Window(application=self)).present()
+        window = self.get_active_window()
+        if window is None:
+            folder = Path(GLib.get_user_data_dir()) / "freecell-solver"
+            window = Window(store=Store(folder), application=self)
+        window.present()
 
 
 def main() -> int:

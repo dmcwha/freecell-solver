@@ -13,13 +13,14 @@ POLL_MS = 40
 SPEEDS = [("Slow", 1.2), ("Normal", 0.6), ("Fast", 0.25)]
 SEARCH_SHOWN_AFTER = 0.4  # seconds, so that quick answers don't flash a message
 
+DEAD_END = "You can’t win from here"
 NO_WIN = "This position can’t be won. Undo and try another way."
 NO_WIN_AT_ALL = "This deal can’t be won"
 NO_ANSWER = "Couldn’t find a solution from here"
 
 
 class Assist:
-    def __init__(self, board: Board, toasts: Adw.ToastOverlay, on_update):
+    def __init__(self, board: Board, toasts: Adw.ToastOverlay, on_update, speed: int):
         self.guide = Guide()
         self.last_message: str | None = None
         self.is_stepping = False  # true while the solution itself moves cards
@@ -35,17 +36,17 @@ class Assist:
         self._asked_at = 0.0
         self._notices = False
 
-        self.banner = Adw.Banner(title="You can’t win from here", button_label="Undo",
+        self.banner = Adw.Banner(title=DEAD_END, button_label="Undo",
                                  action_name="win.undo")
         self._play_button = Gtk.Button(action_name="win.play-pause", focus_on_click=False)
         step = Gtk.Button(icon_name="media-skip-forward-symbolic", tooltip_text="Next Move",
                           action_name="win.step", focus_on_click=False)
         self._speeds = Gtk.DropDown.new_from_strings([name for name, _ in SPEEDS])
         self._speeds.set_tooltip_text("Speed")
-        self._speeds.connect("notify::selected", lambda drop, _: self.set_speed(
-            SPEEDS[drop.get_selected()][1]))
-        self._speeds.set_selected(1)
-        self.set_speed(SPEEDS[1][1])
+        self._speeds.connect("notify::selected", lambda *_: self.set_speed(
+            SPEEDS[self.speed][1]))
+        self.choose_speed(speed)
+        self.set_speed(SPEEDS[speed][1])
         self.bar = Gtk.ActionBar(revealed=False)
         for widget in (self._play_button, step, self._speeds):
             self.bar.pack_start(widget)
@@ -84,6 +85,7 @@ class Assist:
             return
         self._stepped_at = time.monotonic()
         self.is_stepping = True
+        self._board.session.assisted = True
         try:
             self._board.play(move)
         finally:
@@ -92,6 +94,14 @@ class Assist:
     def stop_solution(self):
         self._showing = self._playing = False
         self.refresh()
+
+    @property
+    def speed(self) -> int:
+        """Which of SPEEDS is chosen."""
+        return self._speeds.get_selected()
+
+    def choose_speed(self, which: int):
+        self._speeds.set_selected(which)
 
     def set_speed(self, seconds: float):
         self._step_seconds = seconds
@@ -140,8 +150,10 @@ class Assist:
             "media-playback-pause-symbolic" if self._playing
             else "media-playback-start-symbolic")
         self._play_button.set_tooltip_text("Pause" if self._playing else "Play")
-        self.banner.set_revealed(
-            self._notices and self.guide.verdict(position) is Status.UNSOLVABLE)
+        dead_end = self._notices and self.guide.verdict(position) is Status.UNSOLVABLE
+        if dead_end and not self.banner.get_revealed():
+            self._board.say(DEAD_END)
+        self.banner.set_revealed(dead_end)
         self._on_update()
 
     def close(self):

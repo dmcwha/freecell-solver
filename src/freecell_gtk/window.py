@@ -4,9 +4,17 @@ from gi.repository import Adw, Gio, GLib, Gtk
 
 from freecell.deals import MAX_DEAL, random_deal_number
 from freecell.session import Session
+from freecell.settings import Settings
+from freecell.statistics import Statistics
+from freecell.storage import Store
 
 from .assist import Assist
 from .board import Board
+from .dialogs import Preferences, StatisticsDialog, clock_text
+
+COLOR_SCHEMES = {"system": Adw.ColorScheme.DEFAULT,
+                 "light": Adw.ColorScheme.FORCE_LIGHT,
+                 "dark": Adw.ColorScheme.FORCE_DARK}
 
 SHORTCUTS = [
     ("Game", [("New game", "<Control>n"), ("Choose a deal", "<Control>g"),
@@ -19,12 +27,6 @@ SHORTCUTS = [
                ("Send a card to its foundation", "f"),
                ("Clear the selection", "Escape")]),
 ]
-
-
-def clock_text(seconds: float) -> str:
-    minutes, seconds = divmod(int(seconds), 60)
-    hours, minutes = divmod(minutes, 60)
-    return f"{hours}:{minutes:02}:{seconds:02}" if hours else f"{minutes}:{seconds:02}"
 
 
 def moves_text(count: int) -> str:
@@ -42,13 +44,22 @@ def deal_number_in(text: str) -> int | None:
 class Window(Adw.ApplicationWindow):
     __gtype_name__ = "FreecellWindow"
 
-    def __init__(self, deal_number: int | None = None, **properties):
-        super().__init__(title="FreeCell", default_width=900, default_height=700,
+    def __init__(self, store: Store, deal_number: int | None = None, **properties):
+        """Carries on the saved game, unless given a deal to start."""
+        self.settings = Settings.from_dict(store.load("settings"))
+        super().__init__(title="FreeCell", default_width=self.settings.width,
+                         default_height=self.settings.height,
+                         maximized=self.settings.maximized,
                          width_request=360, height_request=360, **properties)
-        self._previous: Session | None = None
+        self._store = store
+        self.statistics = Statistics.from_dict(store.load("statistics"))
+        self.set_theme(self.settings.theme)
+        # A game that can be gone back to, and the statistics from before leaving it.
+        self._previous: tuple[Session, Statistics] | None = None
         self._was_won = False
         self._win_to_show: str | None = None  # a heading, until the cards land
-        self.board = Board(Session(deal_number or random_deal_number(), auto_play=True))
+        self.board = Board(self._first_session(deal_number))
+        self._saved_position = None
         self.board.connect("changed", self._on_changed)
         self.board.connect("settled", self._on_settled)
         self._add_actions()
@@ -64,8 +75,7 @@ class Window(Adw.ApplicationWindow):
         menu = Gio.Menu()
         for section in ([("Choose Deal…", "choose-deal"), ("Restart Deal", "restart"),
                          ("Show Solution", "solution")],
-                        [("Play Safe Cards Automatically", "auto-play"),
-                         ("Warn About Dead Ends", "dead-ends")],
+                        [("Statistics", "statistics"), ("Preferences", "preferences")],
                         [("Keyboard Shortcuts", "shortcuts"), ("About FreeCell", "about")]):
             part = Gio.Menu()
             for label, action in section:
@@ -81,7 +91,8 @@ class Window(Adw.ApplicationWindow):
                 focus_on_click=False))
 
         self._toasts = Adw.ToastOverlay(child=self.board)
-        self.assist = Assist(self.board, self._toasts, self._refresh)
+        self.assist = Assist(self.board, self._toasts, self._refresh,
+                             self.settings.speed)
         view = Adw.ToolbarView(content=self._toasts)
         view.add_top_bar(header)
         view.add_top_bar(self.assist.banner)
@@ -92,7 +103,21 @@ class Window(Adw.ApplicationWindow):
         self.connect("notify::is-active", self._on_active)
         self._ticker = GLib.timeout_add(500, self._on_tick)
         self.connect("close-request", self._on_close)
-        self.assist.refresh()
+        self.assist.set_notices(self.settings.dead_ends)
+        self._save_game()
+
+    def _first_session(self, deal_number):
+        auto_play = self.settings.auto_play
+        if deal_number is None:
+            try:
+                session = Session.load(self._store.load("game"))
+            except ValueError:  # nothing saved, or nothing usable
+                pass
+            else:
+                if not session.is_won:
+                    session.auto_play = auto_play
+                    return session
+        return Session(deal_number or random_deal_number(), auto_play=auto_play)
 
     def _add_actions(self):
         for name, action in {
@@ -107,6 +132,9 @@ class Window(Adw.ApplicationWindow):
             "play-pause": lambda: self.assist.play_pause(),
             "step": lambda: self._step(),
             "stop-solution": lambda: self.assist.stop_solution(),
+            "statistics": lambda: StatisticsDialog(
+                self.statistics, self._reset_statistics).present(self),
+            "preferences": lambda: Preferences(self).present(self),
             "shortcuts": self._show_shortcuts,
             "about": self._show_about,
         }.items():
@@ -114,8 +142,8 @@ class Window(Adw.ApplicationWindow):
             entry.connect("activate", lambda _a, _p, run=action: run())
             self.add_action(entry)
         for name, state, change in (
-                ("auto-play", True, self._set_auto_play),
-                ("dead-ends", False, lambda on: self.assist.set_notices(on))):
+                ("auto-play", self.settings.auto_play, self._set_auto_play),
+                ("dead-ends", self.settings.dead_ends, self._set_dead_ends)):
             entry = Gio.SimpleAction.new_stateful(name, None, GLib.Variant("b", state))
             entry.connect("change-state", self._on_switch, change)
             self.add_action(entry)
@@ -124,12 +152,40 @@ class Window(Adw.ApplicationWindow):
         action.set_state(value)
         change(value.get_boolean())
 
-    def _set_auto_play(self, on):
-        self.board.session.auto_play = on
+    def switch(self, name: str, on: bool):
+        """Turn one of the switch actions on or off."""
+        self.lookup_action(name).change_state(GLib.Variant("b", on))
 
-    @property
-    def _auto_play(self) -> bool:
-        return self.lookup_action("auto-play").get_state().get_boolean()
+    def _set_auto_play(self, on):
+        self.settings.auto_play = self.board.session.auto_play = on
+        self._save_settings()
+
+    def _set_dead_ends(self, on):
+        self.settings.dead_ends = on
+        self.assist.set_notices(on)
+        self._save_settings()
+
+    def set_theme(self, theme: str):
+        self.settings.theme = theme
+        Adw.StyleManager.get_default().set_color_scheme(COLOR_SCHEMES[theme])
+        self._save_settings()
+
+    # --- keeping things between runs ---
+
+    def _save_settings(self):
+        self._store.save("settings", self.settings.to_dict())
+
+    def _save_game(self):
+        self._saved_position = self.board.session.position
+        self._store.save("game", self.board.session.save())
+
+    def _set_statistics(self, statistics):
+        self.statistics = statistics
+        self._store.save("statistics", statistics.to_dict())
+
+    def _reset_statistics(self):
+        self._forget_previous()  # going back would bring the old numbers back too
+        self._set_statistics(Statistics())
 
     def _step(self):
         self.assist.pause()
@@ -143,22 +199,29 @@ class Window(Adw.ApplicationWindow):
     def _start(self, deal_number):
         """Switch to another game, offering a way back to one in progress."""
         old = self.board.session
-        self._previous = None
-        self._toasts.dismiss_all()
-        if old.move_count and not old.is_won:
+        self._forget_previous()
+        if old.was_played and not old.is_won:
             old.pause()
-            self._previous = old
+            self._previous = (old, self.statistics)
+            if not (old.counted or old.assisted or deal_number == old.deal_number):
+                self._set_statistics(self.statistics.with_loss())
             self._toasts.add_toast(Adw.Toast(
                 title=f"Left deal {old.deal_number}", button_label="Go Back",
                 action_name="win.go-back", timeout=8))
-        self.board.show_session(Session(deal_number, auto_play=self._auto_play))
+        self.board.show_session(Session(deal_number, auto_play=self.settings.auto_play))
 
     def _go_back(self):
         if self._previous is not None:
-            session, self._previous = self._previous, None
+            session, statistics = self._previous
+            self._forget_previous()
             session.resume()
-            session.auto_play = self._auto_play
+            session.auto_play = self.settings.auto_play
+            self._set_statistics(statistics)
             self.board.show_session(session)
+
+    def _forget_previous(self):
+        self._previous = None
+        self._toasts.dismiss_all()
 
     def _choose_deal(self):
         dialog = Adw.AlertDialog(
@@ -185,7 +248,14 @@ class Window(Adw.ApplicationWindow):
     # --- keeping the window up to date ---
 
     def _on_changed(self, _board):
-        won = self.board.session.is_won
+        session = self.board.session
+        won = session.is_won
+        if won and not session.counted:
+            session.counted = True
+            self._forget_previous()
+            if not session.assisted:
+                self._set_statistics(
+                    self.statistics.with_win(session.elapsed, session.move_count))
         if won and not self._was_won:
             self._win_to_show = ("Solution Finished" if self.assist.is_stepping
                                  else "You Won!")
@@ -193,6 +263,8 @@ class Window(Adw.ApplicationWindow):
             self._win_to_show = None
         self._was_won = won
         self.assist.board_changed()
+        if session.position != self._saved_position:
+            self._save_game()
 
     def _on_settled(self, _board):
         if self._win_to_show is not None:
@@ -227,6 +299,12 @@ class Window(Adw.ApplicationWindow):
         if self._ticker:
             GLib.source_remove(self._ticker)
             self._ticker = 0
+            self._save_game()  # for the time played
+            self.settings.width, self.settings.height = self.get_default_size()
+            self.settings.maximized = self.is_maximized()
+            self.settings.speed = self.assist.speed
+            self._save_settings()
+            self.board.close()
         self.assist.close()
         return False
 
