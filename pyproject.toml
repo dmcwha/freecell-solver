@@ -7,6 +7,9 @@ name = "freecell"
 version = "0.1.0"
 description = "FreeCell game and solver for the GNOME desktop"
 requires-python = ">=3.12"
+license = "GPL-3.0-or-later"
+license-files = ["LICENSE"]
+authors = [{ name = "David McWha" }]
 
 [project.optional-dependencies]
 dev = ["pytest", "pytest-cov", "hypothesis"]

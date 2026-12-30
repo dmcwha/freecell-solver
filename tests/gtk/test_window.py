@@ -157,3 +157,10 @@ def test_undoing_a_win_before_the_message_cancels_it(window):
     assert pump(lambda: not window.board.is_gliding, 3)
     pump(timeout=0.1)
     assert window.get_visible_dialog() is None
+
+
+def test_about_names_the_licence_and_icon(window):
+    act(window, "about")
+    dialog = window.get_visible_dialog()
+    assert dialog.get_license_type() == Gtk.License.GPL_3_0
+    assert dialog.get_application_icon() == "io.github.dmcwha.FreeCell"

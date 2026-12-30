@@ -8,6 +8,7 @@ from freecell.settings import Settings
 from freecell.statistics import Statistics
 from freecell.storage import Store
 
+from . import APP_ID
 from .assist import Assist
 from .board import Board
 from .dialogs import Preferences, StatisticsDialog, clock_text
@@ -339,7 +340,10 @@ class Window(Adw.ApplicationWindow):
 
     def _show_about(self):
         dialog = Adw.AboutDialog(application_name="FreeCell", version="0.1.0",
-                                 comments="Play FreeCell")
+                                 comments="Play FreeCell, with hints and solutions",
+                                 application_icon=APP_ID, developer_name="David McWha",
+                                 copyright="© 2026 David McWha",
+                                 license_type=Gtk.License.GPL_3_0)
         dialog.add_credit_section("Card pictures (public domain)", [
             "Adrian Kennard https://www.me.uk/cards/",
             "Dmitry Fomin https://commons.wikimedia.org/wiki/"

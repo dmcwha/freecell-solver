@@ -7,10 +7,8 @@ from gi.repository import Adw, GLib
 
 from freecell.storage import Store
 
+from . import APP_ID
 from .window import Window
-
-# To be settled before publishing: see phase 5 in PLAN.md.
-APP_ID = "io.github.dmcwha.FreeCell"
 
 ACCELERATORS = {
     "win.new-game": ["<Control>n"],

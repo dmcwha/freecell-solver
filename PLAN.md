@@ -70,9 +70,13 @@ In the game (done):
 - Files are in `~/.local/share/freecell-solver`. A damaged one is set aside as
   `.damaged` and the game starts without it.
 
-Packaging (to do):
-- Flatpak, desktop entry and icon. Keep Flathub possible: settle the app ID and
-  licence before publishing.
+Packaging (done):
+- `install.sh` installs for one user, without `sudo`, and adds an icon and an app
+  list entry. Run it again to update, or with `--uninstall` to remove everything but
+  the saved game, statistics and preferences.
+- Licence: GPL-3.0-or-later. The card pictures are CC0.
+- A Flatpak isn't needed for personal use. It could be added later, reusing the icon
+  and app list entry in `data/`.
 
 ## Testing
 - pytest, plus Hypothesis for rules that must hold in every position.
@@ -94,6 +98,10 @@ Packaging (to do):
 On Fedora, in a normal terminal (not one inside a Flatpak editor):
 
     sudo dnf install python3-gobject gtk4 libadwaita librsvg2
+    ./install.sh
+
+Or, to run it from this folder without installing:
+
     PYTHONPATH=src python3 -m freecell_gtk
 
 The window tests in `tests/gtk` need the same packages and a display. They are

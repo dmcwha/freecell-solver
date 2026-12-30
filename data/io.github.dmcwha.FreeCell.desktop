@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=FreeCell
+GenericName=Card Game
+Comment=Play FreeCell, with hints and solutions
+Icon=io.github.dmcwha.FreeCell
+Categories=Game;CardGame;GTK;
+Keywords=cards;solitaire;patience;solver;
+StartupNotify=true
