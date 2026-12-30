@@ -128,6 +128,7 @@ def test_only_real_deal_numbers_can_be_played(window):
 
 
 def test_playing_a_whole_game(window):
+    act(window, "auto-play")  # off, as the solution lists every move
     for move in solve(deal(1)).moves:
         assert window.get_visible_dialog() is None
         window.board.play(move)

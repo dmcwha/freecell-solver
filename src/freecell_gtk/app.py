@@ -15,6 +15,9 @@ ACCELERATORS = {
     "win.restart": ["<Control>r"],
     "win.undo": ["<Control>z"],
     "win.redo": ["<Control><Shift>z", "<Control>y"],
+    "win.hint": ["<Control>h"],
+    "win.solution": ["<Control>s"],
+    "win.play-pause": ["<Control>p"],
     "win.shortcuts": ["<Control>question"],
     "window.close": ["<Control>w", "<Control>q"],
 }

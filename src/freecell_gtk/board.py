@@ -12,6 +12,7 @@ from .card_art import CORNER, MARK, CardArt, colour, draw_suit, outline
 TABLE = colour("#26654b")
 SELECTED = colour("#f8e45c")
 CURSOR = colour("#99c1f1")
+HINT = colour("#ff7800")
 GLIDE_MS = 160
 DRAG_THRESHOLD = 6  # pixels the pointer moves before a click becomes a drag
 
@@ -26,7 +27,11 @@ _CONFIRM = {Gdk.KEY_space, Gdk.KEY_Return, Gdk.KEY_KP_Enter}
 
 class Board(Gtk.Widget):
     __gtype_name__ = "FreecellBoard"
-    __gsignals__ = {"changed": (GObject.SignalFlags.RUN_LAST, None, ())}
+    __gsignals__ = {
+        "changed": (GObject.SignalFlags.RUN_LAST, None, ()),
+        # The player has used the mouse or keyboard on the table.
+        "touched": (GObject.SignalFlags.RUN_LAST, None, ()),
+    }
 
     def __init__(self, session: Session):
         super().__init__(focusable=True, hexpand=True, vexpand=True)
@@ -34,6 +39,7 @@ class Board(Gtk.Widget):
         self.session = session
         self.layout = Layout(0, 0)
         self.cursor = Selection(column(0), 1)
+        self.hint: Move | None = None
         self._cursor_shown = False
         self._art: CardArt | None = None
 
@@ -77,6 +83,10 @@ class Board(Gtk.Widget):
     def send_home(self, place: Place) -> bool:
         return self._change(lambda: self.session.send_home(place))
 
+    def show_hint(self, move: Move | None):
+        self.hint = move
+        self.queue_draw()
+
     def undo(self):
         self._change(self.session.undo)
 
@@ -90,6 +100,7 @@ class Board(Gtk.Widget):
         """Do something to the game, then glide cards from where they were."""
         before = {card: self.card_position(card) for card in range(52)}
         self._forget_drag()
+        self.hint = None
         result = action()
         self._glide_from = {}
         self._glided = 1.0
@@ -151,6 +162,7 @@ class Board(Gtk.Widget):
             self._after_double_click = self.send_home(hit[0])
 
     def _on_drag_begin(self, _gesture, x, y):
+        self.emit("touched")
         self.grab_focus()
         self._cursor_shown = False
         self._forget_drag()
@@ -222,6 +234,7 @@ class Board(Gtk.Widget):
             self.session.selection = None
         else:
             return False
+        self.emit("touched")
         self._cursor_shown = True
         self.queue_draw()
         return True
@@ -247,8 +260,10 @@ class Board(Gtk.Widget):
 
         resting, moving = [], []
         for s, top in enumerate(position.foundations):
-            # The card below the top one shows while the top one is arriving.
-            for r in range(max(1, top - 1), top + 1):
+            # Cards still arriving show, and so does the one they will cover.
+            arriving = [r for r in range(1, top + 1)
+                        if make_card(r, s) in self._glide_from]
+            for r in range(max(1, min([top, *arriving]) - 1), top + 1):
                 resting.append(make_card(r, s))
         resting += [card for card in position.cells if card is not None]
         resting += [card for cards in position.columns for card in cards]
@@ -272,6 +287,10 @@ class Board(Gtk.Widget):
                       w * 0.46, MARK)
 
     def _draw_marks(self, snapshot):
+        if self.hint is not None:
+            source, dest, count = self.hint
+            self._draw_mark(snapshot, Selection(source, count), HINT)
+            self._draw_mark(snapshot, Selection(dest, 1), HINT)
         if self.session.selection is not None:
             self._draw_mark(snapshot, self.session.selection, SELECTED)
         if self._offset is not None:

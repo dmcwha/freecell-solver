@@ -21,8 +21,9 @@ class Selection(NamedTuple):
 
 
 class Session:
-    def __init__(self, deal_number: int, clock=time.monotonic):
+    def __init__(self, deal_number: int, clock=time.monotonic, auto_play=False):
         self.deal_number = deal_number
+        self.auto_play = auto_play  # whether safe cards go home by themselves
         self._clock = clock
         self._begin()
 
@@ -57,7 +58,7 @@ class Session:
     # --- moves ---
 
     def play(self, move: Move) -> None:
-        self._game.play(move)
+        self._game.play(move, self.auto_play)
         self.selection = None
         self._started = True
         self._update_clock()

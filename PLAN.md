@@ -44,12 +44,19 @@ solution. Python, GTK4 and libadwaita. Tests are written before the code.
 - The timer starts with the first move and pauses while the window is inactive.
 
 ### 4. Solutions in the game
-- Hint: highlight the next good move.
-- Show solution: play, pause, step, speed; take over at any point.
-- Optional dead-end notice.
+- Hint: outlines the cards to move and where they go.
+- Show solution: play, pause, step and three speeds. Touching the table pauses
+  it, and making a move of your own takes over.
+- Dead-end notice: a banner when the position is proven unwinnable. Off unless
+  switched on in the menu, since it gives something away.
+- Safe cards go to the foundations by themselves after each move, and are undone
+  together with it. On unless switched off in the menu.
+- The solver runs in its own process. Solutions and dead ends already found are
+  remembered, so following a solution never solves twice.
 
 ### 5. Polish and packaging
 - Statistics, saved games, dark mode, preferences, accessibility labels.
+- Remember the two menu switches between runs.
 - Flatpak, desktop entry and icon. Keep Flathub possible: settle the app ID,
   licence and card artwork rights before publishing.
 

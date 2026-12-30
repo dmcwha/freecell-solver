@@ -16,6 +16,7 @@ import time
 from dataclasses import dataclass
 from heapq import heappop, heappush
 
+from .autoplay import is_safe
 from .cards import is_red, suit
 from .position import CELLS, COLUMNS, Move, Position, cell, column, foundation
 
@@ -221,41 +222,29 @@ def _steps(columns, held, tops, shapes):
 
 
 def _play_safe_cards(columns, held, tops):
-    """Play every card that can go to a foundation without ever being missed.
+    """Play every safe card, as autoplay.is_safe defines it.
 
-    A card is safe once any card that could be placed on it could go to its own
-    foundation instead: both suits of the other colour are within two ranks
-    below, and the other suit of the same colour within three. Changes columns
-    in place and returns the cards played, the held cards and the foundations.
+    Changes columns in place and returns the cards played, the held cards and
+    the foundations.
     """
     played = []
     again = True
     while again:
         again = False
         for i, cards in enumerate(columns):
-            while cards and _is_safe(cards[-1], tops):
+            while cards and is_safe(cards[-1], tops):
                 card = cards[-1]
                 played.append(card)
                 tops = _raise_top(tops, card & 3)
                 cards = columns[i] = cards[:-1]
                 again = True
         for card in held:
-            if _is_safe(card, tops):
+            if is_safe(card, tops):
                 played.append(card)
                 tops = _raise_top(tops, card & 3)
                 held = held.replace(_ONE[card], b"", 1)
                 again = True
     return played, held, tops
-
-
-def _is_safe(card, tops):
-    r = card >> 2
-    s = card & 3
-    if tops[s] != r:
-        return False
-    if s == 0 or s == 3:
-        return tops[1] >= r - 1 and tops[2] >= r - 1 and tops[3 - s] >= r - 2
-    return tops[0] >= r - 1 and tops[3] >= r - 1 and tops[3 - s] >= r - 2
 
 
 def _path(parents, key):

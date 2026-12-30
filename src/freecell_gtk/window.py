@@ -5,12 +5,15 @@ from gi.repository import Adw, Gio, GLib, Gtk
 from freecell.deals import MAX_DEAL, random_deal_number
 from freecell.session import Session
 
+from .assist import Assist
 from .board import Board
 
 SHORTCUTS = [
     ("Game", [("New game", "<Control>n"), ("Choose a deal", "<Control>g"),
               ("Restart this deal", "<Control>r"), ("Undo", "<Control>z"),
               ("Redo", "<Control><Shift>z")]),
+    ("Help", [("Hint", "<Control>h"), ("Show the solution", "<Control>s"),
+              ("Pause or play the solution", "<Control>p")]),
     ("Table", [("Move around", "Left Right Up Down"),
                ("Select or place cards", "space Return"),
                ("Send a card to its foundation", "f"),
@@ -44,7 +47,7 @@ class Window(Adw.ApplicationWindow):
                          width_request=360, height_request=360, **properties)
         self._previous: Session | None = None
         self._was_won = False
-        self.board = Board(Session(deal_number or random_deal_number()))
+        self.board = Board(Session(deal_number or random_deal_number(), auto_play=True))
         self.board.connect("changed", self._on_changed)
         self._add_actions()
 
@@ -53,8 +56,14 @@ class Window(Adw.ApplicationWindow):
         header.pack_start(Gtk.Button(
             label="New Game", action_name="win.new-game", tooltip_text="Deal a new game",
             focus_on_click=False))
+        header.pack_start(Gtk.Button(
+            label="Hint", action_name="win.hint", tooltip_text="Show a good move",
+            focus_on_click=False))
         menu = Gio.Menu()
-        for section in ([("Choose Deal…", "choose-deal"), ("Restart Deal", "restart")],
+        for section in ([("Choose Deal…", "choose-deal"), ("Restart Deal", "restart"),
+                         ("Show Solution", "solution")],
+                        [("Play Safe Cards Automatically", "auto-play"),
+                         ("Warn About Dead Ends", "dead-ends")],
                         [("Keyboard Shortcuts", "shortcuts"), ("About FreeCell", "about")]):
             part = Gio.Menu()
             for label, action in section:
@@ -70,37 +79,66 @@ class Window(Adw.ApplicationWindow):
                 focus_on_click=False))
 
         self._toasts = Adw.ToastOverlay(child=self.board)
+        self.assist = Assist(self.board, self._toasts, self._refresh)
         view = Adw.ToolbarView(content=self._toasts)
         view.add_top_bar(header)
+        view.add_top_bar(self.assist.banner)
+        view.add_bottom_bar(self.assist.bar)
         self.set_content(view)
         self.set_focus(self.board)
 
         self.connect("notify::is-active", self._on_active)
         self._ticker = GLib.timeout_add(500, self._on_tick)
         self.connect("close-request", self._on_close)
-        self._refresh()
+        self.assist.refresh()
 
     def _add_actions(self):
         for name, action in {
             "new-game": self._new_game,
             "choose-deal": self._choose_deal,
-            "restart": lambda: self._start(Session(self.board.session.deal_number)),
+            "restart": lambda: self._start(self.board.session.deal_number),
             "go-back": self._go_back,
             "undo": self.board.undo,
             "redo": self.board.redo,
+            "hint": lambda: self.assist.hint(),
+            "solution": lambda: self.assist.show_solution(),
+            "play-pause": lambda: self.assist.play_pause(),
+            "step": lambda: self._step(),
+            "stop-solution": lambda: self.assist.stop_solution(),
             "shortcuts": self._show_shortcuts,
             "about": self._show_about,
         }.items():
             entry = Gio.SimpleAction.new(name, None)
             entry.connect("activate", lambda _a, _p, run=action: run())
             self.add_action(entry)
+        for name, state, change in (
+                ("auto-play", True, self._set_auto_play),
+                ("dead-ends", False, lambda on: self.assist.set_notices(on))):
+            entry = Gio.SimpleAction.new_stateful(name, None, GLib.Variant("b", state))
+            entry.connect("change-state", self._on_switch, change)
+            self.add_action(entry)
+
+    def _on_switch(self, action, value, change):
+        action.set_state(value)
+        change(value.get_boolean())
+
+    def _set_auto_play(self, on):
+        self.board.session.auto_play = on
+
+    @property
+    def _auto_play(self) -> bool:
+        return self.lookup_action("auto-play").get_state().get_boolean()
+
+    def _step(self):
+        self.assist.pause()
+        self.assist.step()
 
     # --- starting games ---
 
     def _new_game(self):
-        self._start(Session(random_deal_number()))
+        self._start(random_deal_number())
 
-    def _start(self, session):
+    def _start(self, deal_number):
         """Switch to another game, offering a way back to one in progress."""
         old = self.board.session
         self._previous = None
@@ -111,12 +149,13 @@ class Window(Adw.ApplicationWindow):
             self._toasts.add_toast(Adw.Toast(
                 title=f"Left deal {old.deal_number}", button_label="Go Back",
                 action_name="win.go-back", timeout=8))
-        self.board.show_session(session)
+        self.board.show_session(Session(deal_number, auto_play=self._auto_play))
 
     def _go_back(self):
         if self._previous is not None:
             session, self._previous = self._previous, None
             session.resume()
+            session.auto_play = self._auto_play
             self.board.show_session(session)
 
     def _choose_deal(self):
@@ -134,7 +173,7 @@ class Window(Adw.ApplicationWindow):
 
         def respond(_dialog, response):
             if response == "play":
-                self._start(Session(deal_number_in(dialog.number.get_text())))
+                self._start(deal_number_in(dialog.number.get_text()))
         dialog.connect("response", respond)
         dialog.number.connect("changed", lambda entry: dialog.set_response_enabled(
             "play", deal_number_in(entry.get_text()) is not None))
@@ -146,17 +185,23 @@ class Window(Adw.ApplicationWindow):
     def _on_changed(self, _board):
         won = self.board.session.is_won
         if won and not self._was_won:
-            self._show_win()
+            self._show_win(by_solution=self.assist.is_stepping)
         self._was_won = won
-        self._refresh()
+        self.assist.board_changed()
 
     def _refresh(self):
         session = self.board.session
         self.title.set_title(f"Deal {session.deal_number}")
         self.title.set_subtitle(
+            "Looking for a solution…" if self.assist.is_searching else
             f"{moves_text(session.move_count)} · {clock_text(session.elapsed)}")
         self.lookup_action("undo").set_enabled(session.can_undo)
         self.lookup_action("redo").set_enabled(session.can_redo)
+        for name, on in (("hint", not session.is_won), ("solution", not session.is_won),
+                         ("play-pause", self.assist.can_play),
+                         ("step", self.assist.can_step),
+                         ("stop-solution", self.assist.can_play)):
+            self.lookup_action(name).set_enabled(on)
 
     def _on_tick(self):
         self._refresh()
@@ -172,14 +217,15 @@ class Window(Adw.ApplicationWindow):
         if self._ticker:
             GLib.source_remove(self._ticker)
             self._ticker = 0
+        self.assist.close()
         return False
 
     # --- dialogs ---
 
-    def _show_win(self):
+    def _show_win(self, by_solution: bool):
         session = self.board.session
         dialog = Adw.AlertDialog(
-            heading="You Won!",
+            heading="Solution Finished" if by_solution else "You Won!",
             body=f"Deal {session.deal_number} in {moves_text(session.move_count)} "
                  f"and {clock_text(session.elapsed)}.",
             default_response="new", close_response="close")
