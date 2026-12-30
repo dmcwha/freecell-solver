@@ -26,9 +26,13 @@ solution. Python, GTK4 and libadwaita. Tests are written before the code.
 - Results: solved, proven unsolvable, or gave up (time, position or memory limit).
 - Runs in a separate process so it can be cancelled without freezing the game.
 - Every solution is replayed through the phase 1 rules.
-- Never reports deal 11982 as solved.
-- **Decision point:** benchmark deals 1-1000 before starting the interface. If
-  too slow, move only the search loop to a small C module, or reconsider Java.
+- **Decision point, settled:** plain Python is fast enough, so no C or Java.
+  Deals 1-1000 on an i5-8259U: all solved, median 0.02 s, 993 within 1 s,
+  slowest 4.3 s. Median solution is 97 moves (not the shortest possible).
+- Memory: about 172 bytes per position, so about 90 MB at the default limit of
+  500,000 positions.
+- Proves all 8 known unsolvable deals up to 1,000,000 unsolvable, each in
+  seconds. This makes the dead-end notice in phase 4 practical.
 
 ### 3. Playable game
 - Custom GTK widget with scalable SVG cards.
@@ -58,3 +62,5 @@ solution. Python, GTK4 and libadwaita. Tests are written before the code.
     .venv/bin/pip install -e '.[dev]'
     .venv/bin/pytest              # quick tests
     .venv/bin/pytest -m slow      # slow tests
+    .venv/bin/freecell-solve 617  # solve one deal
+    .venv/bin/python benchmarks/bench_deals.py 1 1000

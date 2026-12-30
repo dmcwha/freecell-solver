@@ -11,6 +11,9 @@ requires-python = ">=3.12"
 [project.optional-dependencies]
 dev = ["pytest", "pytest-cov", "hypothesis"]
 
+[project.scripts]
+freecell-solve = "freecell.cli:main"
+
 [tool.setuptools.packages.find]
 where = ["src"]
 
