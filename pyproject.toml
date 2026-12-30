@@ -1,0 +1,20 @@
+[build-system]
+requires = ["setuptools>=77"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "freecell"
+version = "0.1.0"
+description = "FreeCell game and solver for the GNOME desktop"
+requires-python = ">=3.12"
+
+[project.optional-dependencies]
+dev = ["pytest", "pytest-cov", "hypothesis"]
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "--strict-markers -m 'not slow'"
+markers = ["slow: takes a long time; run with -m slow"]
