@@ -1,21 +1,35 @@
 """A game in progress: the current position with undo and redo."""
 
+from typing import NamedTuple
+
 from .autoplay import next_safe_move
 from .position import Move, Position
 
 
+class _Entry(NamedTuple):
+    position: Position
+    move_count: int
+    automatic_cards: tuple[int, ...]
+
+
 class Game:
     def __init__(self, start: Position):
-        self._history = [start]
+        self._history = [_Entry(start, 0, ())]
         self._current = 0
 
     @property
     def position(self) -> Position:
-        return self._history[self._current]
+        return self._history[self._current].position
 
     @property
     def move_count(self) -> int:
-        return self._current
+        """Moves made so far, including automatic ones."""
+        return self._history[self._current].move_count
+
+    @property
+    def automatic_cards(self) -> tuple[int, ...]:
+        """The cards that went home by themselves after the latest move."""
+        return self._history[self._current].automatic_cards
 
     @property
     def can_undo(self) -> bool:
@@ -28,10 +42,13 @@ class Game:
     def play(self, move: Move, auto_play: bool = False) -> None:
         """Play a move, then any safe cards, all undone together as one."""
         after = self.position.apply(move)  # raises before history is touched
+        automatic = []
         if auto_play:
             while (safe := next_safe_move(after)) is not None:
+                automatic += after.cards_to_move(safe.source, 1)
                 after = after.apply(safe)
-        self._history[self._current + 1:] = [after]
+        entry = _Entry(after, self.move_count + 1 + len(automatic), tuple(automatic))
+        self._history[self._current + 1:] = [entry]
         self._current += 1
 
     def undo(self) -> None:

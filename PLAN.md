@@ -49,8 +49,9 @@ solution. Python, GTK4 and libadwaita. Tests are written before the code.
   it, and making a move of your own takes over.
 - Dead-end notice: a banner when the position is proven unwinnable. Off unless
   switched on in the menu, since it gives something away.
-- Safe cards go to the foundations by themselves after each move, and are undone
-  together with it. On unless switched off in the menu.
+- Safe cards go to the foundations by themselves after each move, one at a
+  time and at half the usual speed. Each adds to the move count, and one undo takes back the move
+  and the cards that followed it. On unless switched off in the menu.
 - The solver runs in its own process. Solutions and dead ends already found are
   remembered, so following a solution never solves twice.
 

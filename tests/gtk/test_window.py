@@ -134,3 +134,26 @@ def test_playing_a_whole_game(window):
         window.board.play(move)
     assert window.board.session.is_won
     assert pump(lambda: window.get_visible_dialog() is not None, 2)
+
+
+def test_win_message_waits_for_the_last_card(window):
+    window.board.session._game = Game(
+        make_board("KS QS JS", foundations=(13, 13, 13, 10)))
+    Gtk.Settings.get_default().props.gtk_enable_animations = True
+    window.board.send_home(column(0))
+    assert window.board.session.is_won and window.board.is_gliding
+    pump(timeout=0.2)
+    assert window.get_visible_dialog() is None
+    assert pump(lambda: window.get_visible_dialog() is not None, 3)
+    assert not window.board.is_gliding
+
+
+def test_undoing_a_win_before_the_message_cancels_it(window):
+    window.board.session._game = Game(
+        make_board("KS QS JS", foundations=(13, 13, 13, 10)))
+    Gtk.Settings.get_default().props.gtk_enable_animations = True
+    window.board.send_home(column(0))
+    act(window, "undo")
+    assert pump(lambda: not window.board.is_gliding, 3)
+    pump(timeout=0.1)
+    assert window.get_visible_dialog() is None

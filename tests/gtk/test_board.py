@@ -1,11 +1,14 @@
+import time
+
 from conftest import pump
 from gi.repository import Gdk, Gtk
 
 from freecell.cards import SPADES, parse_card
 from freecell.deals import deal
 from freecell.game import Game
-from freecell.position import cell, column
+from freecell.position import Move, cell, column
 from freecell.session import Selection
+from freecell_gtk.board import AUTOMATIC_GLIDE_MS, GLIDE_MS
 from helpers import board as make_board
 
 
@@ -114,3 +117,60 @@ def test_every_card_draws(window):
     assert snapshot.to_node() is not None
     use(window, make_board(cells="KS", foundations=(13, 13, 13, 12)))
     window.board.do_snapshot(Gtk.Snapshot())
+
+
+def is_home(board, card):
+    rect = board.layout.rect(board.session.position, *board._home_of(card))
+    return board.card_position(card) == (rect.x, rect.y)
+
+
+def animate(on=True):
+    Gtk.Settings.get_default().props.gtk_enable_animations = on
+
+
+def test_automatic_cards_go_one_at_a_time_at_half_speed(window):
+    use(window, make_board("5D 2S AS 9H", "5H AC"))
+    animate()
+    b = window.board
+    cards = [parse_card(name) for name in ("9H", "AS", "2S", "AC")]
+    starts = {card: b.card_position(card) for card in cards}
+    started = time.monotonic()
+    b.play(Move(column(0), cell(0)))
+    assert set(b.session.automatic_cards) == set(cards[1:])
+    order = [cards[0], *b.session.automatic_cards]
+
+    def check():
+        spots = [b.card_position(card) for card in order]
+        landed = [is_home(b, card) for card in order]
+        # Each card stays where it was until the one before it has landed.
+        for i in range(1, len(order)):
+            assert landed[i - 1] or spots[i] == starts[order[i]]
+        b.do_snapshot(Gtk.Snapshot())
+        return all(landed)
+
+    assert pump(check, 5)
+    expected = (GLIDE_MS + 3 * AUTOMATIC_GLIDE_MS) / 1000
+    assert AUTOMATIC_GLIDE_MS == 2 * GLIDE_MS
+    assert time.monotonic() - started >= expected * 0.9
+    assert pump(lambda: not b.is_gliding, 1)
+
+
+def test_waiting_cards_hurry_home_when_the_player_moves_on(window):
+    use(window, make_board("5D 2S AS 9H", "5H AC", "KD"))
+    animate()
+    b = window.board
+    b.play(Move(column(0), cell(0)))
+    b.play(Move(column(2), cell(1)))
+    started = time.monotonic()
+    assert pump(lambda: not b.is_gliding, 3)
+    assert time.monotonic() - started < AUTOMATIC_GLIDE_MS / 1000 * 2
+
+
+def test_resizing_does_not_cut_a_glide_short(window):
+    use(window, make_board("2S AS 9H"))
+    animate()
+    b = window.board
+    b.play(Move(column(0), cell(0)))
+    b.do_size_allocate(b.get_width() - 200, b.get_height() - 50, -1)
+    assert not is_home(b, parse_card("AS"))
+    assert pump(lambda: is_home(b, parse_card("AS")), 3)

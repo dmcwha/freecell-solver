@@ -47,8 +47,10 @@ class Window(Adw.ApplicationWindow):
                          width_request=360, height_request=360, **properties)
         self._previous: Session | None = None
         self._was_won = False
+        self._win_to_show: str | None = None  # a heading, until the cards land
         self.board = Board(Session(deal_number or random_deal_number(), auto_play=True))
         self.board.connect("changed", self._on_changed)
+        self.board.connect("settled", self._on_settled)
         self._add_actions()
 
         self.title = Adw.WindowTitle()
@@ -185,9 +187,17 @@ class Window(Adw.ApplicationWindow):
     def _on_changed(self, _board):
         won = self.board.session.is_won
         if won and not self._was_won:
-            self._show_win(by_solution=self.assist.is_stepping)
+            self._win_to_show = ("Solution Finished" if self.assist.is_stepping
+                                 else "You Won!")
+        elif not won:
+            self._win_to_show = None
         self._was_won = won
         self.assist.board_changed()
+
+    def _on_settled(self, _board):
+        if self._win_to_show is not None:
+            heading, self._win_to_show = self._win_to_show, None
+            self._show_win(heading)
 
     def _refresh(self):
         session = self.board.session
@@ -222,10 +232,10 @@ class Window(Adw.ApplicationWindow):
 
     # --- dialogs ---
 
-    def _show_win(self, by_solution: bool):
+    def _show_win(self, heading: str):
         session = self.board.session
         dialog = Adw.AlertDialog(
-            heading="Solution Finished" if by_solution else "You Won!",
+            heading=heading,
             body=f"Deal {session.deal_number} in {moves_text(session.move_count)} "
                  f"and {clock_text(session.elapsed)}.",
             default_response="new", close_response="close")

@@ -3,6 +3,7 @@ from helpers import board
 from hypothesis import given, settings, strategies as st
 
 from freecell.autoplay import next_safe_move
+from freecell.cards import parse_card
 from freecell.deals import deal
 from freecell.position import Move, cell, column, foundation
 from freecell.session import Session
@@ -36,15 +37,18 @@ def playing(position, auto_play=True):
     return s
 
 
-def test_safe_cards_follow_a_move_and_count_as_part_of_it():
+def test_safe_cards_follow_a_move_and_each_adds_to_the_count():
     s = playing(board("2S AS 9H", "3D"))
     s.play(Move(column(0), cell(0)))
     assert s.position == board("", "3D", cells="9H", foundations=(0, 0, 0, 2))
-    assert s.move_count == 1
-    s.undo()
+    assert s.move_count == 3
+    assert s.automatic_cards == (parse_card("AS"), parse_card("2S"))
+    s.undo()  # one undo takes back the move and everything that followed it
     assert s.position == board("2S AS 9H", "3D")
+    assert s.move_count == 0 and s.automatic_cards == () and not s.can_undo
     s.redo()
     assert s.position.foundations == (0, 0, 0, 2)
+    assert s.move_count == 3
 
 
 def test_safe_cards_stay_put_when_switched_off():

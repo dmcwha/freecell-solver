@@ -44,6 +44,10 @@ class Session:
         return self._game.move_count
 
     @property
+    def automatic_cards(self) -> tuple[int, ...]:
+        return self._game.automatic_cards
+
+    @property
     def can_undo(self) -> bool:
         return self._game.can_undo
 

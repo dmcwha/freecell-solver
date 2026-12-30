@@ -14,6 +14,7 @@ SELECTED = colour("#f8e45c")
 CURSOR = colour("#99c1f1")
 HINT = colour("#ff7800")
 GLIDE_MS = 160
+AUTOMATIC_GLIDE_MS = 320  # slower, as the player isn't expecting these
 DRAG_THRESHOLD = 6  # pixels the pointer moves before a click becomes a drag
 
 _DIRECTIONS = {
@@ -31,6 +32,8 @@ class Board(Gtk.Widget):
         "changed": (GObject.SignalFlags.RUN_LAST, None, ()),
         # The player has used the mouse or keyboard on the table.
         "touched": (GObject.SignalFlags.RUN_LAST, None, ()),
+        # Every card has reached its place after a change.
+        "settled": (GObject.SignalFlags.RUN_LAST, None, ()),
     }
 
     def __init__(self, session: Session):
@@ -49,9 +52,12 @@ class Board(Gtk.Widget):
         self._after_double_click = False
 
         self._glide_from: dict[int, tuple[float, float]] = {}
-        self._glided = 1.0
+        self._glide_delay: dict[int, int] = {}  # when each sets off, in ms
+        self._glide_ms = 0.0  # how long the cards have been gliding
         self._glide = Adw.TimedAnimation.new(
-            self, 0, 1, GLIDE_MS, Adw.CallbackAnimationTarget.new(self._on_glide))
+            self, 0, GLIDE_MS, GLIDE_MS,
+            Adw.CallbackAnimationTarget.new(self._on_glide))
+        self._glide.set_easing(Adw.Easing.LINEAR)  # each card is eased separately
 
         self.click_gesture = Gtk.GestureClick()
         self.click_gesture.connect("pressed", self._on_pressed)
@@ -97,28 +103,58 @@ class Board(Gtk.Widget):
         self._change(self.session.restart)
 
     def _change(self, action):
-        """Do something to the game, then glide cards from where they were."""
+        """Do something to the game, then glide cards from where they were.
+
+        Cards the player moved go first, all together. Automatic ones follow, one
+        at a time. Any still on their way from an earlier change hurry home.
+        """
         before = {card: self.card_position(card) for card in range(52)}
         self._forget_drag()
         self.hint = None
         result = action()
         self._glide_from = {}
-        self._glided = 1.0
         moved = {card: spot for card, spot in before.items()
                  if spot is not None and spot != self.card_position(card)}
-        if moved and self.get_width():
+        gliding = bool(moved) and self.get_width() > 0
+        if gliding:
             self._glide_from = moved
-            self._glided = 0.0
+            self._glide_ms = 0.0
+            automatic = [c for c in self.session.automatic_cards if c in moved]
+            total = GLIDE_MS if len(moved) > len(automatic) else 0
+            self._glide_delay = {}
+            for card in automatic:
+                self._glide_delay[card] = total
+                total += AUTOMATIC_GLIDE_MS
             self._glide.reset()
-            self._glide.play()
+            self._glide.set_duration(total)
+            self._glide.set_value_to(total)
         self.queue_draw()
         self.emit("changed")
+        if gliding:
+            self._glide.play()
+        else:
+            self.emit("settled")
         return result
 
+    @property
+    def is_gliding(self) -> bool:
+        return bool(self._glide_from)
+
+    def _glide_share(self, card) -> float:
+        """How much of its glide a card has done: 0 while waiting, 1 once there."""
+        if card not in self._glide_from:
+            return 1
+        if card in self._glide_delay:
+            share = (self._glide_ms - self._glide_delay[card]) / AUTOMATIC_GLIDE_MS
+        else:
+            share = self._glide_ms / GLIDE_MS
+        return min(1, max(0, share))
+
     def _on_glide(self, value):
-        self._glided = value
-        if value >= 1:
+        self._glide_ms = value
+        if value >= self._glide.get_value_to():
             self._glide_from = {}
+            self.emit("settled")
         self.queue_draw()
 
     # --- where cards are ---
@@ -144,10 +180,12 @@ class Board(Gtk.Widget):
         x, y = rect.x, rect.y
         if self._is_dragged(home):
             return x + self._offset[0], y + self._offset[1]
-        start = self._glide_from.get(card)
-        if start is not None:
-            x = start[0] + (x - start[0]) * self._glided
-            y = start[1] + (y - start[1]) * self._glided
+        share = self._glide_share(card)
+        if share < 1:
+            start = self._glide_from[card]
+            eased = Adw.Easing.ease(Adw.Easing.EASE_OUT_CUBIC, share)
+            x = start[0] + (x - start[0]) * eased
+            y = start[1] + (y - start[1]) * eased
         return x, y
 
     def _is_dragged(self, home) -> bool:
@@ -247,9 +285,18 @@ class Board(Gtk.Widget):
         return 300, 640, -1, -1
 
     def do_size_allocate(self, width, height, _baseline):
-        self.layout = Layout(width, height)
+        if (width, height) == (self.layout.width, self.layout.height):
+            return
+        old, self.layout = self.layout, Layout(width, height)
         self._art = CardArt(self, self.layout.card_width, self.layout.card_height)
-        self._glide_from = {}
+        if self._glide_from:
+            # Keep cards on their way, from the matching point on the new layout.
+            before = old.rect(self.session.position, TOP_ROW[0])
+            after = self.layout.rect(self.session.position, TOP_ROW[0])
+            scale = after.width / before.width
+            self._glide_from = {
+                card: (after.x + (x - before.x) * scale, after.y + (y - before.y) * scale)
+                for card, (x, y) in self._glide_from.items()}
 
     def do_snapshot(self, snapshot):
         position = self.session.position
@@ -258,7 +305,7 @@ class Board(Gtk.Widget):
         for place in TOP_ROW + COLUMN_ROW:
             self._draw_place(snapshot, place)
 
-        resting, moving = [], []
+        resting = []
         for s, top in enumerate(position.foundations):
             # Cards still arriving show, and so does the one they will cover.
             arriving = [r for r in range(1, top + 1)
@@ -267,11 +314,17 @@ class Board(Gtk.Widget):
                 resting.append(make_card(r, s))
         resting += [card for card in position.cells if card is not None]
         resting += [card for cards in position.columns for card in cards]
-        moving = [card for card in resting if card in self._glide_from]
         lifted = [card for card in resting if self._is_dragged(self._home_of(card))]
+        waiting, moving, still = [], [], []
         for card in resting:
-            if card not in self._glide_from and card not in lifted:
-                self._art.draw(snapshot, card, *self.card_position(card))
+            if card not in lifted:
+                share = self._glide_share(card)
+                group = still if share == 1 else moving if share > 0 else waiting
+                group.append(card)
+        # Of cards waiting in one column, the next to go is on top.
+        waiting.sort(key=lambda card: -self._glide_delay.get(card, 0))
+        for card in still + waiting:
+            self._art.draw(snapshot, card, *self.card_position(card))
         self._draw_marks(snapshot)
         for card in moving + lifted:
             self._art.draw(snapshot, card, *self.card_position(card))

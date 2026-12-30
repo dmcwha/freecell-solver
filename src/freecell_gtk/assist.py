@@ -174,7 +174,7 @@ class Assist:
         if verdict is Status.SOLVED:
             if self._hint_wanted:
                 self._board.show_hint(self.guide.next_move(position))
-            elif (self._playing
+            elif (self._playing and not self._board.is_gliding
                   and time.monotonic() - self._stepped_at >= self._step_seconds):
                 self.step()
         elif verdict is not None and (self._hint_wanted or self._showing):

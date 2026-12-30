@@ -1,4 +1,5 @@
 from conftest import pump
+from gi.repository import Gtk
 
 from freecell.deals import deal
 from freecell.game import Game
@@ -63,7 +64,7 @@ def test_pause_and_step(window):
     pump(timeout=0.3)
     assert window.board.session.move_count == count
     act(window, "step")
-    assert window.board.session.move_count == count + 1
+    assert window.board.session.move_count > count
     act(window, "play-pause")
     assert pump(lambda: window.board.session.move_count > count + 2, 5)
 
@@ -140,3 +141,17 @@ def test_an_impossible_deal_is_not_blamed_on_the_player(window):
     act(window, "solution")
     assert pump(lambda: toast(window) is not None, 20)
     assert toast(window) == "This deal can’t be won"
+
+
+def test_solution_waits_for_cards_to_land(window):
+    Gtk.Settings.get_default().props.gtk_enable_animations = True
+    window.assist.set_speed(0.001)
+    gliding, step = [], window.assist.step
+
+    def watched():
+        gliding.append(window.board.is_gliding)
+        step()
+    window.assist.step = watched
+    act(window, "solution")
+    assert pump(lambda: len(gliding) >= 5, 20)
+    assert not any(gliding)
