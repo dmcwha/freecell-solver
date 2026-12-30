@@ -58,7 +58,7 @@ class Window(Adw.ApplicationWindow):
         self._previous: tuple[Session, Statistics] | None = None
         self._was_won = False
         self._win_to_show: str | None = None  # a heading, until the cards land
-        self.board = Board(self._first_session(deal_number))
+        self.board = Board(self._first_session(deal_number), self.settings.deck)
         self._saved_position = None
         self.board.connect("changed", self._on_changed)
         self.board.connect("settled", self._on_settled)
@@ -168,6 +168,11 @@ class Window(Adw.ApplicationWindow):
     def set_theme(self, theme: str):
         self.settings.theme = theme
         Adw.StyleManager.get_default().set_color_scheme(COLOR_SCHEMES[theme])
+        self._save_settings()
+
+    def set_deck(self, deck: str):
+        self.settings.deck = deck
+        self.board.show_deck(deck)
         self._save_settings()
 
     # --- keeping things between runs ---
@@ -333,5 +338,10 @@ class Window(Adw.ApplicationWindow):
         dialog.present(self)
 
     def _show_about(self):
-        Adw.AboutDialog(application_name="FreeCell", version="0.1.0",
-                        comments="Play FreeCell").present(self)
+        dialog = Adw.AboutDialog(application_name="FreeCell", version="0.1.0",
+                                 comments="Play FreeCell")
+        dialog.add_credit_section("Card pictures (public domain)", [
+            "Adrian Kennard https://www.me.uk/cards/",
+            "Dmitry Fomin https://commons.wikimedia.org/wiki/"
+            "Category:SVG_English_pattern_playing_cards"])
+        dialog.present(self)

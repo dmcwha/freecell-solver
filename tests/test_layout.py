@@ -15,9 +15,9 @@ def middle(rect):
     return rect.x + rect.width / 2, rect.y + rect.height / 2
 
 
-@given(sizes)
-def test_everything_fits_without_overlapping(size):
-    layout = Layout(*size)
+@given(sizes, st.sampled_from([1.4, 1.5]))
+def test_everything_fits_without_overlapping(size, aspect):
+    layout = Layout(*size, aspect)
     long = board("KS " * 19)  # the longest column possible: 6 dealt under a full run
     rects = [layout.rect(long, p) for p in PLACES]
     rects += [layout.rect(long, column(0), n) for n in range(1, 20)]
@@ -44,6 +44,12 @@ def test_every_card_can_be_clicked(size):
 def test_empty_places_can_be_clicked(place):
     layout, p = Layout(800, 600), board()
     assert layout.hit(p, *middle(layout.rect(p, place))) == (place, 1)
+
+
+def test_cards_can_be_taller():
+    for size in ((800, 600), (3000, 600)):
+        layout = Layout(*size, aspect=1.5)
+        assert layout.card_height / layout.card_width == pytest.approx(1.5)
 
 
 def test_gaps_hit_nothing():

@@ -2,6 +2,7 @@
 
 from gi.repository import Adw, Gtk
 
+from freecell.decks import DECKS
 from freecell.settings import THEMES
 from freecell.statistics import Statistics
 
@@ -34,10 +35,16 @@ class Preferences(Adw.PreferencesDialog):
             selected=THEMES.index(settings.theme))
         self.theme.connect("notify::selected", lambda row, _:
                            window.set_theme(THEMES[row.get_selected()]))
+        self.deck = Adw.ComboRow(
+            title="Cards",
+            model=Gtk.StringList.new([deck.label for deck in DECKS.values()]),
+            selected=list(DECKS).index(settings.deck))
+        self.deck.connect("notify::selected", lambda row, _:
+                          window.set_deck(list(DECKS)[row.get_selected()]))
 
         page = Adw.PreferencesPage()
         for title, rows in (("Playing", (self.auto_play, self.dead_ends)),
-                            ("Appearance", (self.theme,))):
+                            ("Appearance", (self.deck, self.theme))):
             group = Adw.PreferencesGroup(title=title)
             for row in rows:
                 group.add(row)

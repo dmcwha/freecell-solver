@@ -6,7 +6,7 @@ from typing import NamedTuple
 from .position import CELLS, COLUMNS, Place, Position
 from .session import COLUMN_ROW, TOP_ROW
 
-ASPECT = 1.4  # card height / width
+ASPECT = 1.4  # usual card height / width
 GAP = 0.12  # between columns and around the edge, as a share of card width
 FAN = 0.27  # how much of a covered card shows, as a share of card height
 HEIGHT_IN_CARDS = 4.2  # leaves room for the top row and a typical column
@@ -20,12 +20,12 @@ class Rect(NamedTuple):
 
 
 class Layout:
-    def __init__(self, width: float, height: float):
+    def __init__(self, width: float, height: float, aspect: float = ASPECT):
         self.width = width
         self.height = height
         across = COLUMNS + GAP * (COLUMNS + 1)
-        self.card_width = min(width / across, height / HEIGHT_IN_CARDS / ASPECT)
-        self.card_height = self.card_width * ASPECT
+        self.card_width = min(width / across, height / HEIGHT_IN_CARDS / aspect)
+        self.card_height = self.card_width * aspect
         self.gap = self.card_width * GAP
         self._left = (width - self.card_width * across) / 2 + self.gap
         self._columns_y = self.gap + self.card_height + self.gap * 2

@@ -1,8 +1,13 @@
-"""Draws cards as vector shapes, so they stay sharp at any size."""
+"""Draws cards, either as simple shapes or from a set of pictures."""
 
-from gi.repository import Gdk, Graphene, Gsk, Gtk, Pango
+from pathlib import Path
 
-from freecell.cards import RANKS, is_red, rank, suit
+from gi.repository import Gdk, GLib, Graphene, Gsk, Gtk, Pango
+
+from freecell.cards import RANKS, card_name, is_red, rank, suit
+from freecell.decks import DECKS
+
+DECK_FOLDER = Path(__file__).parent / "decks"
 
 
 def colour(text: str) -> Gdk.RGBA:
@@ -18,6 +23,7 @@ PAPER = {False: colour("#ffffff"), True: colour("#dedcd8")}
 COURT = {False: colour("#f6f0dc"), True: colour("#cfc7ac")}
 EDGE = colour("rgba(0,0,0,0.35)")
 MARK = colour("rgba(255,255,255,0.28)")
+SHADE = colour("rgba(0,0,0,0.13)")  # over pictures, in the dark theme
 CORNER = 0.07  # corner radius as a share of card width
 
 # Suit shapes in a 100 x 100 box, in the order clubs, diamonds, hearts, spades.
@@ -55,7 +61,7 @@ def draw_suit(snapshot, which, x, y, size, rgba):
 
 
 class CardArt:
-    """Draws cards at one size, keeping each drawing to use again."""
+    """Draws basic cards at one size, keeping each drawing to use again."""
 
     def __init__(self, widget: Gtk.Widget, width: float, height: float,
                  dark: bool):
@@ -64,6 +70,11 @@ class CardArt:
         self._widget = widget
         self._dark = dark
         self._drawn: dict[int, Gsk.RenderNode] = {}
+
+    is_sharp = True
+
+    def aim(self, scale: float, left: float, top: float):
+        """Shapes are sharp anywhere, so this has nothing to do."""
 
     def draw(self, snapshot, card: int, x: float, y: float):
         if card not in self._drawn:
@@ -103,3 +114,99 @@ class CardArt:
             Graphene.Point().init(x, centre_y - layout.get_pixel_size().height / 2))
         snapshot.append_layout(layout, rgba)
         snapshot.restore()
+
+
+class PicturesMissing(Exception):
+    pass
+
+
+class PictureArt:
+    """Draws cards from SVG files.
+
+    After resize(), cards are stretched versions of the old pictures until
+    sharpen() is called, because redrawing a deck takes too long for every step
+    of a window being resized.
+    """
+
+    def __init__(self, deck: str):
+        try:
+            import cairo
+            import gi
+            gi.require_version("Rsvg", "2.0")
+            from gi.repository import Rsvg
+            self._files = [Rsvg.Handle.new_from_file(
+                str(DECK_FOLDER / deck / f"{card_name(card)}.svg")) for card in range(52)]
+        except (ImportError, ValueError, GLib.Error) as error:
+            raise PicturesMissing(str(error)) from error
+        self._cairo = cairo
+        self._rsvg = Rsvg
+        self.pictures: dict[int, Gdk.Texture] = {}
+        self._aspect = DECKS[deck].aspect
+        self.resize(0, 0, False)
+        self.aim(1, 0, 0)
+
+    def resize(self, width: float, height: float, dark: bool):
+        self.width = width
+        self.height = height
+        self._dark = dark
+
+    def aim(self, scale: float, left: float, top: float):
+        """Say how the table meets the screen before drawing on it.
+
+        There are scale screen pixels per unit, and the table's corner is at
+        left, top in the window.
+        """
+        self._scale = scale
+        self._left = left
+        self._top = top
+
+    @property
+    def is_sharp(self) -> bool:
+        """Whether every picture has as many pixels as it covers on the screen."""
+        size = self._pixels()
+        return all((p.get_width(), p.get_height()) == size for p in self.pictures.values())
+
+    def sharpen(self):
+        """Have every picture drawn afresh, at the right size, when next needed."""
+        self.pictures.clear()
+
+    def draw(self, snapshot, card: int, x: float, y: float):
+        if card not in self.pictures:
+            self.pictures[card] = self._render(card, *self._pixels())
+        area = self.place(x, y)
+        # Not append_scaled_texture(), which blurs pictures on high-resolution screens.
+        snapshot.append_texture(self.pictures[card], area)
+        if self._dark:
+            snapshot.push_rounded_clip(rounded(
+                area.get_x(), area.get_y(), area.get_width(), area.get_height(),
+                self.width * CORNER))
+            snapshot.append_color(SHADE, area)
+            snapshot.pop()
+
+    def place(self, x: float, y: float) -> Graphene.Rect:
+        """The area nearest x, y that covers whole screen pixels, as fine lines need."""
+        scale = self._scale
+        width, height = self._pixels()
+        return Graphene.Rect().init(
+            round((self._left + x) * scale) / scale - self._left,
+            round((self._top + y) * scale) / scale - self._top,
+            width / scale, height / scale)
+
+    def _pixels(self):
+        return (max(1, round(self.width * self._scale)),
+                max(1, round(self.height * self._scale)))
+
+    def _render(self, card, width, height):
+        surface = self._cairo.ImageSurface(self._cairo.FORMAT_ARGB32, width, height)
+        context = self._cairo.Context(surface)
+        # Rounding to whole pixels can change the shape a touch. Fill it regardless,
+        # as the picture would otherwise be centred with a faint line at the edges.
+        area = self._rsvg.Rectangle()
+        area.x = area.y = 0
+        area.width, area.height = 100, 100 * self._aspect
+        context.scale(width / area.width, height / area.height)
+        self._files[card].render_document(context, area)
+        surface.flush()
+        return Gdk.MemoryTexture.new(
+            width, height, Gdk.MemoryFormat.B8G8R8A8_PREMULTIPLIED,
+            GLib.Bytes.new(bytes(surface.get_data())), surface.get_stride())

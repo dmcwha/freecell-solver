@@ -1,14 +1,21 @@
 """The card table: draws a session and turns mouse and keyboard input into moves."""
 
-from gi.repository import Adw, Gdk, GObject, Graphene, Gtk
+import logging
+
+from gi.repository import Adw, Gdk, GLib, GObject, Graphene, Gtk
 
 from freecell.cards import make_card
+from freecell.decks import DECKS
 from freecell.layout import Layout
 from freecell.position import Move, Place, column, foundation
 from freecell.session import COLUMN_ROW, TOP_ROW, Selection, Session, move_cursor
 from freecell.speech import describe, describe_move
 
-from .card_art import CORNER, MARK, CardArt, colour, draw_suit, outline
+from .card_art import (
+    CORNER, MARK, CardArt, PictureArt, PicturesMissing, colour, draw_suit, outline,
+)
+
+log = logging.getLogger(__name__)
 
 TABLE = {False: colour("#26654b"), True: colour("#173d2e")}  # keyed by dark theme
 SELECTED = colour("#f8e45c")
@@ -16,6 +23,7 @@ CURSOR = colour("#99c1f1")
 HINT = colour("#ff7800")
 GLIDE_MS = 160
 AUTOMATIC_GLIDE_MS = 320  # slower, as the player isn't expecting these
+SHARPEN_AFTER_MS = 120  # once the window stops changing size
 DRAG_THRESHOLD = 6  # pixels the pointer moves before a click becomes a drag
 
 _DIRECTIONS = {
@@ -37,7 +45,7 @@ class Board(Gtk.Widget):
         "settled": (GObject.SignalFlags.RUN_LAST, None, ()),
     }
 
-    def __init__(self, session: Session):
+    def __init__(self, session: Session, deck: str = "basic"):
         # As an application, the table gets its keys even with a screen reader on.
         super().__init__(focusable=True, hexpand=True, vexpand=True,
                          accessible_role=Gtk.AccessibleRole.APPLICATION)
@@ -48,7 +56,9 @@ class Board(Gtk.Widget):
         self.cursor = Selection(column(0), 1)
         self.hint: Move | None = None
         self._cursor_shown = False
-        self._art: CardArt | None = None
+        self._deck = deck
+        self._art: CardArt | PictureArt | None = None
+        self._sharpen_timer = 0
         self._style = Adw.StyleManager.get_default()
         self._style_watch = self._style.connect("notify::dark", self._on_dark)
 
@@ -118,6 +128,7 @@ class Board(Gtk.Widget):
     def close(self):
         """Stop following the theme. Call when finished with the table."""
         self._style.disconnect(self._style_watch)
+        self._cancel_sharpen()
 
     def _change_aloud(self, action):
         """Make a change and say what moved or was selected."""
@@ -320,9 +331,17 @@ class Board(Gtk.Widget):
         return 300, 640, -1, -1
 
     def do_size_allocate(self, width, height, _baseline):
-        if (width, height) == (self.layout.width, self.layout.height):
-            return
-        old, self.layout = self.layout, Layout(width, height)
+        if (width, height) != (self.layout.width, self.layout.height):
+            self._lay_out(width, height)
+
+    def show_deck(self, deck: str):
+        self._deck = deck
+        self._art = None
+        self._lay_out(self.layout.width, self.layout.height)
+        self.queue_draw()
+
+    def _lay_out(self, width, height):
+        old, self.layout = self.layout, Layout(width, height, DECKS[self._deck].aspect)
         self._new_art()
         if self._glide_from:
             # Keep cards on their way, from the matching point on the new layout.
@@ -334,8 +353,47 @@ class Board(Gtk.Widget):
                 for card, (x, y) in self._glide_from.items()}
 
     def _new_art(self):
-        self._art = CardArt(self, self.layout.card_width, self.layout.card_height,
-                            self._style.get_dark())
+        size = self.layout.card_width, self.layout.card_height
+        dark = self._style.get_dark()
+        if self._art is None and DECKS[self._deck].has_pictures:
+            try:
+                self._art = PictureArt(self._deck)
+            except PicturesMissing as error:
+                log.warning("using basic cards, as the pictures won't load: %s", error)
+        if isinstance(self._art, PictureArt):
+            self._art.resize(*size, dark)
+        else:
+            self._art = CardArt(self, *size, dark)
+
+    def _scale(self) -> float:
+        """Screen pixels per unit, which needn't be a whole number."""
+        native = self.get_native()
+        surface = native.get_surface() if native is not None else None
+        return surface.get_scale() if surface is not None else self.get_scale_factor()
+
+    def _place_in_window(self) -> tuple[float, float]:
+        native = self.get_native()
+        if native is None:
+            return 0, 0
+        found, corner = self.compute_point(native, Graphene.Point().init(0, 0))
+        left, top = native.get_surface_transform()
+        return (corner.x + left, corner.y + top) if found else (0, 0)
+
+    def _sharpen_soon(self):
+        self._cancel_sharpen()
+        self._sharpen_timer = GLib.timeout_add(SHARPEN_AFTER_MS, self._sharpen)
+
+    def _sharpen(self):
+        self._sharpen_timer = 0
+        if isinstance(self._art, PictureArt):
+            self._art.sharpen()
+            self.queue_draw()
+        return GLib.SOURCE_REMOVE
+
+    def _cancel_sharpen(self):
+        if self._sharpen_timer:
+            GLib.source_remove(self._sharpen_timer)
+            self._sharpen_timer = 0
 
     def _on_dark(self, *_):
         self._new_art()
@@ -343,6 +401,9 @@ class Board(Gtk.Widget):
 
     def do_snapshot(self, snapshot):
         position = self.session.position
+        self._art.aim(self._scale(), *self._place_in_window())
+        if not self._art.is_sharp:
+            self._sharpen_soon()
         snapshot.append_color(
             TABLE[self._style.get_dark()],
             Graphene.Rect().init(0, 0, self.get_width(), self.get_height()))

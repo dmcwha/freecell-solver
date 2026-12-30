@@ -20,6 +20,9 @@ freecell = "freecell_gtk.app:main"
 [tool.setuptools.packages.find]
 where = ["src"]
 
+[tool.setuptools.package-data]
+freecell_gtk = ["decks/README.md", "decks/*/*.svg"]
+
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 addopts = "--strict-markers -m 'not slow'"

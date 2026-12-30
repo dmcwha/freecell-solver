@@ -35,8 +35,7 @@ solution. Python, GTK4 and libadwaita. Tests are written before the code.
   seconds. This makes the dead-end notice in phase 4 practical.
 
 ### 3. Playable game
-- Custom GTK widget. Cards are drawn in code as vector shapes, so they are sharp
-  at any size and there is no third-party artwork to license.
+- Custom GTK widget, with cards that are sharp at any size.
 - Drag and drop, click to move, double-click to foundation, keyboard play.
 - New game (never one of the 8 impossible deals), choose deal number, restart,
   undo/redo, timer, animations.
@@ -62,7 +61,10 @@ In the game (done):
 - Statistics. Leaving a game that was played counts as a loss, unless "Go Back" is
   used. Restarting the same deal doesn't, and games the solution played in are left
   out altogether.
-- Preferences: safe cards, dead ends, and a light, dark or system theme. The
+- Three card designs: basic (drawn in code), Kennard and Fomin. The last two are
+  public domain pictures, credited in `src/freecell_gtk/decks/README.md`. Drawing
+  them needs librsvg; without it the basic cards are used.
+- Preferences: safe cards, dead ends, cards, and a light, dark or system theme. The
   solution speed and window size are remembered too.
 - Screen readers are told about moves, selections, hints and dead ends.
 - Files are in `~/.local/share/freecell-solver`. A damaged one is set aside as
@@ -91,7 +93,7 @@ Packaging (to do):
 ## Running the game
 On Fedora, in a normal terminal (not one inside a Flatpak editor):
 
-    sudo dnf install python3-gobject gtk4 libadwaita
+    sudo dnf install python3-gobject gtk4 libadwaita librsvg2
     PYTHONPATH=src python3 -m freecell_gtk
 
 The window tests in `tests/gtk` need the same packages and a display. They are
