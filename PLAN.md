@@ -9,7 +9,7 @@ solution. Python, GTK4 and libadwaita. Tests are written before the code.
 |---|---|
 | `src/freecell/` | Rules, deals, undo and solver. Must never import GTK. |
 | Command-line tool | Solves deals from the terminal, for testing and benchmarks |
-| GNOME app | The playable game |
+| `src/freecell_gtk/` | The GNOME app: window, card table and drawing |
 
 ## Phases
 
@@ -35,9 +35,13 @@ solution. Python, GTK4 and libadwaita. Tests are written before the code.
   seconds. This makes the dead-end notice in phase 4 practical.
 
 ### 3. Playable game
-- Custom GTK widget with scalable SVG cards.
+- Custom GTK widget. Cards are drawn in code as vector shapes, so they are sharp
+  at any size and there is no third-party artwork to license.
 - Drag and drop, click to move, double-click to foundation, keyboard play.
-- New game, choose deal number, restart, undo/redo, timer, animations.
+- New game (never one of the 8 impossible deals), choose deal number, restart,
+  undo/redo, timer, animations.
+- Leaving a game in progress offers a "Go Back" button for a few seconds.
+- The timer starts with the first move and pauses while the window is inactive.
 
 ### 4. Solutions in the game
 - Hint: highlight the next good move.
@@ -64,3 +68,12 @@ solution. Python, GTK4 and libadwaita. Tests are written before the code.
     .venv/bin/pytest -m slow      # slow tests
     .venv/bin/freecell-solve 617  # solve one deal
     .venv/bin/python benchmarks/bench_deals.py 1 1000
+
+## Running the game
+On Fedora, in a normal terminal (not one inside a Flatpak editor):
+
+    sudo dnf install python3-gobject gtk4 libadwaita
+    PYTHONPATH=src python3 -m freecell_gtk
+
+The window tests in `tests/gtk` need the same packages and a display. They are
+left out, with a note, where those are missing. Needs libadwaita 1.8 or newer.

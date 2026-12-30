@@ -55,7 +55,7 @@ class Position:
         source, dest, count = move
         if source == dest or not (_exists(source) and _exists(dest)):
             return False
-        cards = self._cards_to_move(source, count)
+        cards = self.cards_to_move(source, count)
         if cards is None:
             return False
         if dest.kind == "column":
@@ -111,7 +111,7 @@ class Position:
                        for j in range(SUIT_COUNT)]
         return [m for m in candidates if self.is_legal(m)]
 
-    def _cards_to_move(self, source: Place, count: int) -> tuple[int, ...] | None:
+    def cards_to_move(self, source: Place, count: int) -> tuple[int, ...] | None:
         """The cards a move would pick up, or None if they can't be picked up."""
         if source.kind == "cell":
             card = self.cells[source.index]

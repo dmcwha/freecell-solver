@@ -1,0 +1,292 @@
+"""The card table: draws a session and turns mouse and keyboard input into moves."""
+
+from gi.repository import Adw, Gdk, GObject, Graphene, Gtk
+
+from freecell.cards import make_card
+from freecell.layout import Layout
+from freecell.position import Move, Place, column, foundation
+from freecell.session import COLUMN_ROW, TOP_ROW, Selection, Session, move_cursor
+
+from .card_art import CORNER, MARK, CardArt, colour, draw_suit, outline
+
+TABLE = colour("#26654b")
+SELECTED = colour("#f8e45c")
+CURSOR = colour("#99c1f1")
+GLIDE_MS = 160
+DRAG_THRESHOLD = 6  # pixels the pointer moves before a click becomes a drag
+
+_DIRECTIONS = {
+    Gdk.KEY_Left: "left", Gdk.KEY_KP_Left: "left",
+    Gdk.KEY_Right: "right", Gdk.KEY_KP_Right: "right",
+    Gdk.KEY_Up: "up", Gdk.KEY_KP_Up: "up",
+    Gdk.KEY_Down: "down", Gdk.KEY_KP_Down: "down",
+}
+_CONFIRM = {Gdk.KEY_space, Gdk.KEY_Return, Gdk.KEY_KP_Enter}
+
+
+class Board(Gtk.Widget):
+    __gtype_name__ = "FreecellBoard"
+    __gsignals__ = {"changed": (GObject.SignalFlags.RUN_LAST, None, ())}
+
+    def __init__(self, session: Session):
+        super().__init__(focusable=True, hexpand=True, vexpand=True)
+        self.update_property([Gtk.AccessibleProperty.LABEL], ["FreeCell table"])
+        self.session = session
+        self.layout = Layout(0, 0)
+        self.cursor = Selection(column(0), 1)
+        self._cursor_shown = False
+        self._art: CardArt | None = None
+
+        self._grabbed: Selection | None = None  # pressed, and may become a drag
+        self._pressed_at: tuple[Place, int] | None = None
+        self._offset: tuple[float, float] | None = None  # set once dragging
+        self._after_double_click = False
+
+        self._glide_from: dict[int, tuple[float, float]] = {}
+        self._glided = 1.0
+        self._glide = Adw.TimedAnimation.new(
+            self, 0, 1, GLIDE_MS, Adw.CallbackAnimationTarget.new(self._on_glide))
+
+        self.click_gesture = Gtk.GestureClick()
+        self.click_gesture.connect("pressed", self._on_pressed)
+        self.add_controller(self.click_gesture)
+        self.drag_gesture = Gtk.GestureDrag()
+        self.drag_gesture.connect("drag-begin", self._on_drag_begin)
+        self.drag_gesture.connect("drag-update", self._on_drag_update)
+        self.drag_gesture.connect("drag-end", self._on_drag_end)
+        self.drag_gesture.connect("cancel", self._on_drag_cancel)
+        self.add_controller(self.drag_gesture)
+        self.drag_gesture.group(self.click_gesture)
+        self.key_controller = Gtk.EventControllerKey()
+        self.key_controller.connect("key-pressed", self._on_key)
+        self.add_controller(self.key_controller)
+
+    # --- changing the game ---
+
+    def show_session(self, session: Session):
+        def switch():
+            self.session = session
+        self._change(switch)
+
+    def play(self, move: Move):
+        self._change(lambda: self.session.play(move))
+
+    def click(self, place: Place, count: int = 1) -> bool:
+        return self._change(lambda: self.session.click(place, count))
+
+    def send_home(self, place: Place) -> bool:
+        return self._change(lambda: self.session.send_home(place))
+
+    def undo(self):
+        self._change(self.session.undo)
+
+    def redo(self):
+        self._change(self.session.redo)
+
+    def restart(self):
+        self._change(self.session.restart)
+
+    def _change(self, action):
+        """Do something to the game, then glide cards from where they were."""
+        before = {card: self.card_position(card) for card in range(52)}
+        self._forget_drag()
+        result = action()
+        self._glide_from = {}
+        self._glided = 1.0
+        moved = {card: spot for card, spot in before.items()
+                 if spot is not None and spot != self.card_position(card)}
+        if moved and self.get_width():
+            self._glide_from = moved
+            self._glided = 0.0
+            self._glide.reset()
+            self._glide.play()
+        self.queue_draw()
+        self.emit("changed")
+        return result
+
+    def _on_glide(self, value):
+        self._glided = value
+        if value >= 1:
+            self._glide_from = {}
+        self.queue_draw()
+
+    # --- where cards are ---
+
+    def _home_of(self, card) -> Selection | None:
+        """The place a card is resting, not counting any drag or glide."""
+        position = self.session.position
+        if card in position.cells:
+            return Selection(TOP_ROW[position.cells.index(card)], 1)
+        for i, cards in enumerate(position.columns):
+            if card in cards:
+                return Selection(column(i), len(cards) - cards.index(card))
+        if card // 4 < position.foundations[card % 4]:
+            return Selection(foundation(card % 4), 1)
+        return None
+
+    def card_position(self, card) -> tuple[float, float] | None:
+        """The top left corner of a card as it is drawn right now."""
+        home = self._home_of(card)
+        if home is None:
+            return None
+        rect = self.layout.rect(self.session.position, *home)
+        x, y = rect.x, rect.y
+        if self._is_dragged(home):
+            return x + self._offset[0], y + self._offset[1]
+        start = self._glide_from.get(card)
+        if start is not None:
+            x = start[0] + (x - start[0]) * self._glided
+            y = start[1] + (y - start[1]) * self._glided
+        return x, y
+
+    def _is_dragged(self, home) -> bool:
+        return (self._offset is not None and home.place == self._grabbed.place
+                and home.count <= self._grabbed.count)
+
+    # --- mouse and touch ---
+
+    def _on_pressed(self, _gesture, presses, x, y):
+        hit = self.layout.hit(self.session.position, x, y)
+        if presses == 2 and hit is not None and hit[1] == 1:
+            self._after_double_click = self.send_home(hit[0])
+
+    def _on_drag_begin(self, _gesture, x, y):
+        self.grab_focus()
+        self._cursor_shown = False
+        self._forget_drag()
+        self._pressed_at = self.layout.hit(self.session.position, x, y)
+        if self._pressed_at is not None:
+            if self.session.position.cards_to_move(*self._pressed_at) is not None:
+                self._grabbed = Selection(*self._pressed_at)
+
+    def _on_drag_update(self, _gesture, dx, dy):
+        if self._grabbed is None:
+            return
+        if self._offset is None and max(abs(dx), abs(dy)) < DRAG_THRESHOLD:
+            return
+        if self._offset is None:
+            self.session.selection = None
+        self._offset = (dx, dy)
+        self.queue_draw()
+
+    def _on_drag_end(self, gesture, dx, dy):
+        if self._after_double_click:
+            self._after_double_click = False
+            self._forget_drag()
+        elif self._offset is not None:
+            self._on_drag_update(gesture, dx, dy)
+            target = self._drop_target()
+            if target is not None:
+                self.play(Move(self._grabbed.place, target, self._grabbed.count))
+            else:
+                self._change(lambda: None)  # glide back
+        elif self._pressed_at is not None:
+            self.click(*self._pressed_at)
+        elif self.session.selection is not None:
+            self.session.selection = None
+            self.queue_draw()
+        self._pressed_at = None
+
+    def _on_drag_cancel(self, _gesture, _sequence):
+        if self._offset is not None:
+            self._change(lambda: None)
+        self._forget_drag()
+
+    def _forget_drag(self):
+        self._grabbed = self._offset = self._pressed_at = None
+
+    def _drop_target(self) -> Place | None:
+        rect = self.layout.rect(self.session.position, *self._grabbed)
+        return self.layout.drop(
+            self.session.position, rect.x + self._offset[0], rect.y + self._offset[1],
+            self.session.targets(*self._grabbed))
+
+    # --- keyboard ---
+
+    def _on_key(self, _controller, key, _code, state):
+        if state & (Gdk.ModifierType.CONTROL_MASK | Gdk.ModifierType.ALT_MASK):
+            return False
+        position = self.session.position
+        if position.cards_to_move(*self.cursor) is None:
+            self.cursor = Selection(self.cursor.place, 1)  # the cards have changed
+        if key in _DIRECTIONS:
+            self.cursor = move_cursor(position, self.cursor, _DIRECTIONS[key])
+        elif key in _CONFIRM:
+            if self.click(*self.cursor):
+                self.cursor = Selection(self.cursor.place, 1)
+        elif key in (Gdk.KEY_f, Gdk.KEY_F):
+            self.send_home(self.cursor.place)
+        elif key == Gdk.KEY_Escape:
+            if self._offset is not None:
+                self._change(lambda: None)
+            self.session.selection = None
+        else:
+            return False
+        self._cursor_shown = True
+        self.queue_draw()
+        return True
+
+    # --- drawing ---
+
+    def do_measure(self, orientation, _for_size):
+        if orientation == Gtk.Orientation.HORIZONTAL:
+            return 340, 900, -1, -1
+        return 300, 640, -1, -1
+
+    def do_size_allocate(self, width, height, _baseline):
+        self.layout = Layout(width, height)
+        self._art = CardArt(self, self.layout.card_width, self.layout.card_height)
+        self._glide_from = {}
+
+    def do_snapshot(self, snapshot):
+        position = self.session.position
+        snapshot.append_color(
+            TABLE, Graphene.Rect().init(0, 0, self.get_width(), self.get_height()))
+        for place in TOP_ROW + COLUMN_ROW:
+            self._draw_place(snapshot, place)
+
+        resting, moving = [], []
+        for s, top in enumerate(position.foundations):
+            # The card below the top one shows while the top one is arriving.
+            for r in range(max(1, top - 1), top + 1):
+                resting.append(make_card(r, s))
+        resting += [card for card in position.cells if card is not None]
+        resting += [card for cards in position.columns for card in cards]
+        moving = [card for card in resting if card in self._glide_from]
+        lifted = [card for card in resting if self._is_dragged(self._home_of(card))]
+        for card in resting:
+            if card not in self._glide_from and card not in lifted:
+                self._art.draw(snapshot, card, *self.card_position(card))
+        self._draw_marks(snapshot)
+        for card in moving + lifted:
+            self._art.draw(snapshot, card, *self.card_position(card))
+
+    def _draw_place(self, snapshot, place):
+        x, y, w, h = self.layout.rect(self.session.position, place, 1)
+        if place.kind == "column":
+            if self.session.position.columns[place.index]:
+                return
+        outline(snapshot, x, y, w, h, w * CORNER, max(1, w * 0.02), MARK)
+        if place.kind == "foundation":
+            draw_suit(snapshot, place.index, x + w * 0.27, y + h / 2 - w * 0.23,
+                      w * 0.46, MARK)
+
+    def _draw_marks(self, snapshot):
+        if self.session.selection is not None:
+            self._draw_mark(snapshot, self.session.selection, SELECTED)
+        if self._offset is not None:
+            target = self._drop_target()
+            if target is not None:
+                self._draw_mark(snapshot, Selection(target, 1), SELECTED)
+        if self._cursor_shown and self.has_focus():
+            self._draw_mark(snapshot, self.cursor, CURSOR, inset=True)
+
+    def _draw_mark(self, snapshot, cards, rgba, inset=False):
+        """Outline the last cards.count cards at a place."""
+        first = self.layout.rect(self.session.position, *cards)
+        last = self.layout.rect(self.session.position, cards.place, 1)
+        thick = max(2, first.width * 0.045)
+        out = 0 if inset else thick / 2
+        outline(snapshot, first.x - out, first.y - out, first.width + 2 * out,
+                last.y + last.height - first.y + 2 * out, first.width * CORNER + out,
+                thick, rgba)

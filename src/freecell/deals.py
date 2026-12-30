@@ -1,8 +1,19 @@
 """Numbered deals matching Microsoft FreeCell."""
 
+import random
+
 from .position import CELLS, COLUMNS, SUIT_COUNT, Position
 
 MAX_DEAL = 1_000_000
+IMPOSSIBLE_DEALS = frozenset(
+    {11982, 146692, 186216, 455889, 495505, 512118, 517776, 781948})
+
+
+def random_deal_number(pick=random.randint) -> int:
+    """A random deal that can be won."""
+    while (number := pick(1, MAX_DEAL)) in IMPOSSIBLE_DEALS:
+        pass
+    return number
 
 
 def deal(number: int) -> Position:
