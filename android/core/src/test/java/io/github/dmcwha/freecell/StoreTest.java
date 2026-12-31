@@ -9,22 +9,26 @@ import java.util.List;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
-class SavedGameTest {
+class StoreTest {
     @TempDir Path folder;
+
+    private Session load() throws IOException {
+        return new Store(folder).load("game", text -> Session.load(text, () -> 0));
+    }
 
     @Test
     void comesBack() throws IOException {
-        SavedGame saved = new SavedGame(folder);
-        assertNull(saved.load(() -> 0));
+        assertNull(load());
+        Store store = new Store(folder);
         Session s = new Session(77, () -> 0);
-        saved.save(s);
+        store.save("game", s.save());
         s.play(Move.parse("c0>f0"));
-        saved.save(s); // replaces the first
-        Session copy = saved.load(() -> 0);
-        assertEquals(77, copy.dealNumber());
-        assertEquals(s.position(), copy.position());
+        store.save("game", s.save()); // replaces the first
+        store.save("other", "x");
+        assertEquals(77, load().dealNumber());
+        assertEquals(s.position(), load().position());
         try (var files = Files.list(folder)) {
-            assertEquals(1, files.count()); // nothing left over
+            assertEquals(2, files.count()); // nothing left over
         }
     }
 
@@ -33,7 +37,7 @@ class SavedGameTest {
         for (byte[] bad : List.of(new byte[0], "freecell 1\ndeal 1".getBytes(),
                 new byte[] {(byte) 0xff, (byte) 0xfe, 0})) {
             Files.write(folder.resolve("game.txt"), bad);
-            assertNull(new SavedGame(folder).load(() -> 0));
+            assertNull(load());
             assertFalse(Files.exists(folder.resolve("game.txt")));
             assertArrayEquals(bad, Files.readAllBytes(folder.resolve("game.bad")));
         }
@@ -41,10 +45,10 @@ class SavedGameTest {
 
     @Test
     void aFailedSaveIsReportedAndKeepsTheOldOne() throws IOException {
-        SavedGame saved = new SavedGame(folder);
-        saved.save(new Session(5, () -> 0));
+        Store store = new Store(folder);
+        store.save("game", new Session(5, () -> 0).save());
         Files.createDirectories(folder.resolve("game.tmp/in-the-way"));
-        assertThrows(IOException.class, () -> saved.save(new Session(6, () -> 0)));
-        assertEquals(5, saved.load(() -> 0).dealNumber());
+        assertThrows(IOException.class, () -> store.save("game", "new"));
+        assertEquals(5, load().dealNumber());
     }
 }

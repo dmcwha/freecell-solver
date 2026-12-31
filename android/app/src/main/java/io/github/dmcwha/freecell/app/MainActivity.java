@@ -1,77 +1,95 @@
 package io.github.dmcwha.freecell.app;
 
 import android.app.Activity;
-import android.app.AlertDialog;
-import android.content.DialogInterface;
+import android.content.res.Configuration;
 import android.graphics.Color;
 import android.graphics.Insets;
 import android.os.Bundle;
 import android.os.SystemClock;
-import android.text.Editable;
-import android.text.InputFilter;
-import android.text.InputType;
-import android.text.TextWatcher;
 import android.text.format.DateUtils;
 import android.util.Log;
+import android.view.ContextThemeWrapper;
 import android.view.Gravity;
 import android.view.View;
 import android.view.ViewGroup.LayoutParams;
 import android.view.WindowInsets;
-import android.view.WindowManager;
 import android.widget.Button;
-import android.widget.EditText;
-import android.widget.FrameLayout;
 import android.widget.LinearLayout;
+import android.widget.PopupMenu;
 import android.widget.TextView;
 import android.widget.Toast;
+import io.github.dmcwha.freecell.Assist;
+import io.github.dmcwha.freecell.BackgroundSolver;
 import io.github.dmcwha.freecell.Deals;
-import io.github.dmcwha.freecell.SavedGame;
+import io.github.dmcwha.freecell.Guide;
+import io.github.dmcwha.freecell.Move;
 import io.github.dmcwha.freecell.Session;
+import io.github.dmcwha.freecell.Settings;
+import io.github.dmcwha.freecell.Statistics;
+import io.github.dmcwha.freecell.Store;
 import java.io.IOException;
 import java.util.concurrent.ThreadLocalRandom;
+import java.util.function.Function;
 
 /** The one screen: the table, with a row of buttons under it. */
-public final class MainActivity extends Activity implements TableView.Listener {
+public final class MainActivity extends Activity implements TableView.Listener, Assist.Table {
     private static final String TAG = "FreeCell";
+    private static final int TABLE = 0xff26654b;
+    private static final int DARK_TABLE = 0xff173d2e;
     private static final int BAR_DP = 56;
-    private static final int TICK_MS = 500;
+    private static final int CLOCK_MS = 500;
+    private static final int BUSY_MS = 40; // while solving or playing the solution
+    /** One for the whole app, so that only one search ever runs. */
+    private static final BackgroundSolver SOLVER = new BackgroundSolver();
 
     private final Runnable ticker = this::tick;
-    private SavedGame saved;
+    private boolean ticking;
+    private Store store;
+    private Settings settings;
+    private Statistics statistics;
     private Session session;
+    private Assist assist;
+
+    private LinearLayout screen;
     private TableView table;
+    private View mainBar;
+    private View solutionBar;
     private TextView status;
+    private Button menu;
+    private Button hint;
     private Button undo;
     private Button redo;
-    private boolean winShown;
+    private Button playPause;
+    private Button next;
+    private Button speed;
+
+    private boolean wasDeadEnd;
+    private boolean wasWon;
+    private String winToShow; // a heading, until the cards land
 
     @Override
     protected void onCreate(Bundle state) {
         super.onCreate(state);
-        saved = new SavedGame(getFilesDir().toPath());
-        session = open();
+        store = new Store(getFilesDir().toPath());
+        settings = load("settings", Settings::load, new Settings());
+        statistics = load("statistics", Statistics::load, Statistics.NONE);
+        session = firstSession();
+        assist = new Assist(this, new Guide(SOLVER::start), SystemClock::elapsedRealtime);
+        assist.setSpeed(settings.speed);
+        assist.setNotices(settings.deadEnds);
+
         table = new TableView(this, session, this);
-
-        LinearLayout bar = new LinearLayout(this);
-        bar.setGravity(Gravity.CENTER_VERTICAL);
-        bar.addView(button("New", this::chooseNew));
-        status = new TextView(this);
-        status.setTextColor(Color.WHITE);
-        status.setGravity(Gravity.CENTER);
-        status.setMaxLines(2);
-        status.setAutoSizeTextTypeWithDefaults(TextView.AUTO_SIZE_TEXT_TYPE_UNIFORM);
-        bar.addView(status, new LinearLayout.LayoutParams(0, dp(44), 1));
-        undo = button("Undo", table::undo);
-        redo = button("Redo", table::redo);
-        bar.addView(undo);
-        bar.addView(redo);
-
-        LinearLayout screen = new LinearLayout(this);
+        mainBar = makeMainBar();
+        solutionBar = makeSolutionBar();
+        screen = new LinearLayout(this);
         screen.setOrientation(LinearLayout.VERTICAL);
         screen.setClipChildren(false); // so that a dragged card can pass the table's edge
         screen.setClipToPadding(false);
         screen.addView(table, new LinearLayout.LayoutParams(LayoutParams.MATCH_PARENT, 0, 1));
-        screen.addView(bar, new LinearLayout.LayoutParams(LayoutParams.MATCH_PARENT, dp(BAR_DP)));
+        for (View bar : new View[] {mainBar, solutionBar}) {
+            screen.addView(bar,
+                    new LinearLayout.LayoutParams(LayoutParams.MATCH_PARENT, dp(BAR_DP)));
+        }
         screen.setOnApplyWindowInsetsListener((view, insets) -> {
             Insets edges = insets.getInsets(
                     WindowInsets.Type.systemBars() | WindowInsets.Type.displayCutout());
@@ -79,43 +97,88 @@ public final class MainActivity extends Activity implements TableView.Listener {
             return WindowInsets.CONSUMED;
         });
         setContentView(screen);
-        showStatus();
+        applyLook();
+        refresh();
     }
 
     @Override
     protected void onResume() {
         super.onResume();
         session.resume();
+        ticking = true;
         tick();
     }
 
     @Override
     protected void onPause() {
+        ticking = false;
         table.removeCallbacks(ticker);
+        assist.pause();
         session.pause();
-        save();
+        saveGame();
         super.onPause();
+    }
+
+    @Override
+    protected void onDestroy() {
+        assist.close();
+        super.onDestroy();
+    }
+
+    @Override
+    public void onConfigurationChanged(Configuration configuration) {
+        super.onConfigurationChanged(configuration);
+        applyLook(); // the phone may have changed between light and dark
+    }
+
+    // --- keeping things between runs ---
+
+    private <T> T load(String name, Function<String, T> reader, T otherwise) {
+        try {
+            T saved = store.load(name, reader);
+            return saved == null ? otherwise : saved;
+        } catch (IOException e) {
+            Log.w(TAG, "can't read " + name, e);
+            return otherwise;
+        }
+    }
+
+    private void save(String name, String text) {
+        try {
+            store.save(name, text);
+        } catch (IOException e) {
+            Log.w(TAG, "can't save " + name, e);
+            Toast.makeText(this, "Couldn\u2019t save", Toast.LENGTH_SHORT).show();
+        }
+    }
+
+    private void saveGame() {
+        save("game", session.save());
+    }
+
+    private void setStatistics(Statistics latest) {
+        if (!latest.equals(statistics)) {
+            statistics = latest;
+            save("statistics", statistics.save());
+        }
     }
 
     // --- games ---
 
     /** The game in progress when the app was last used, or else a new one. */
-    private Session open() {
-        try {
-            Session last = saved.load(SystemClock::elapsedRealtime);
-            if (last != null && !last.isWon()) {
-                last.setAutoPlay(true);
-                return last;
-            }
-        } catch (IOException e) {
-            Log.w(TAG, "can't read the saved game", e);
+    private Session firstSession() {
+        Session last = load("game", text -> Session.load(text, SystemClock::elapsedRealtime),
+                null);
+        if (last == null || last.isWon()) {
+            return deal(randomNumber());
         }
-        return deal(randomNumber());
+        last.setAutoPlay(settings.autoPlay);
+        return last;
     }
 
-    private static Session deal(int number) {
+    private Session deal(int number) {
         Session session = new Session(number, SystemClock::elapsedRealtime);
-        session.setAutoPlay(true);
+        session.setAutoPlay(settings.autoPlay);
         return session;
     }
 
@@ -123,78 +186,166 @@ public final class MainActivity extends Activity implements TableView.Listener {
         return Deals.randomNumber(() -> ThreadLocalRandom.current().nextInt(Deals.MAX) + 1);
     }
 
-    private void start(int number) {
-        session = deal(number);
-        winShown = false;
-        table.show(session);
+    /** Starts a deal, first checking with the player if there is a game to lose. */
+    private void ask(int number) {
+        boolean same = number == session.dealNumber();
+        if (!session.wasPlayed() || session.isWon()) {
+            start(number);
+        } else {
+            dialogs().confirm(same ? "Start this deal again?" : "Give up this game?",
+                    session.wouldBeLost() && !same ? "It will count as a loss."
+                            : "You will lose your place.",
+                    same ? "Start again" : "Give up", "Keep playing", () -> start(number));
+        }
     }
 
-    private void save() {
-        try {
-            saved.save(session);
-        } catch (IOException e) {
-            Log.w(TAG, "can't save the game", e);
-            Toast.makeText(this, "Couldn't save the game", Toast.LENGTH_SHORT).show();
+    private void start(int number) {
+        if (number != session.dealNumber()) {
+            setStatistics(statistics.leaving(session));
         }
+        assist.stopSolution();
+        session = deal(number);
+        table.show(session);
     }
 
     // --- following the table ---
 
     @Override
     public void changed() {
-        save(); // every time, as Android can close the app without warning
-        showStatus();
+        setStatistics(statistics.after(session));
+        boolean won = session.isWon();
+        if (won && !wasWon) {
+            winToShow = assist.isStepping() ? "Solution finished" : "You won!";
+        } else if (!won) {
+            winToShow = null;
+        }
+        wasWon = won;
+        assist.changed();
+        saveGame(); // every time, as Android can close the app without warning
+        refresh();
+        tickSoon();
+    }
+
+    @Override
+    public void touched() {
+        assist.pause();
+        refresh();
     }
 
     @Override
     public void settled() {
-        if (!session.isWon()) {
-            winShown = false; // so that undoing and winning again counts
-        } else if (!winShown && !isFinishing()) {
-            winShown = true;
-            new AlertDialog.Builder(this)
-                    .setTitle("You won!")
-                    .setMessage("Deal " + session.dealNumber() + " in " + session.moveCount()
-                            + " moves and " + time() + ".")
-                    .setPositiveButton("New deal", (dialog, which) -> start(randomNumber()))
-                    .setNegativeButton("Close", null)
-                    .show();
+        if (winToShow != null && !isFinishing()) {
+            String heading = winToShow;
+            winToShow = null;
+            dialogs().confirm(heading, "Deal " + session.dealNumber() + " in " + moves()
+                    + " and " + time() + ".", "New game", "Close", () -> start(randomNumber()));
         }
+    }
+
+    // --- for the solution and hints ---
+
+    @Override
+    public Session session() {
+        return session;
+    }
+
+    @Override
+    public void play(Move move) {
+        table.play(move);
+    }
+
+    @Override
+    public boolean isGliding() {
+        return table.isGliding();
+    }
+
+    @Override
+    public void showHint(Move move) {
+        table.showHint(move);
+    }
+
+    @Override
+    public void tell(String message) {
+        Toast.makeText(this, message, Toast.LENGTH_LONG).show();
     }
 
     private void tick() {
-        showStatus();
-        table.postDelayed(ticker, TICK_MS);
+        assist.tick();
+        refresh();
+        tickSoon();
     }
 
-    private void showStatus() {
-        String text = "Deal " + session.dealNumber() + "\n" + session.moveCount()
-                + (session.moveCount() == 1 ? " move   " : " moves   ") + time();
-        if (!text.contentEquals(status.getText())) {
-            status.setText(text);
+    private void tickSoon() {
+        table.removeCallbacks(ticker);
+        if (ticking) {
+            table.postDelayed(ticker, assist.needsTicks() ? BUSY_MS : CLOCK_MS);
         }
+    }
+
+    // --- keeping the screen up to date ---
+
+    private boolean isDark() {
+        return switch (settings.theme) {
+            case LIGHT -> false;
+            case DARK -> true;
+            case SYSTEM -> (getResources().getConfiguration().uiMode
+                    & Configuration.UI_MODE_NIGHT_MASK) == Configuration.UI_MODE_NIGHT_YES;
+        };
+    }
+
+    private void applyLook() {
+        screen.setBackgroundColor(isDark() ? DARK_TABLE : TABLE);
+        table.setLook(isDark(), settings.cards);
+    }
+
+    private void applySettings() {
+        save("settings", settings.save());
+        session.setAutoPlay(settings.autoPlay);
+        assist.setNotices(settings.deadEnds);
+        applyLook();
+        refresh();
+        tickSoon();
+    }
+
+    private void refresh() {
+        boolean deadEnd = assist.isDeadEnd();
+        if (deadEnd && !wasDeadEnd) {
+            table.say("You can\u2019t win from here");
+        }
+        wasDeadEnd = deadEnd;
+        boolean solving = assist.isSearching();
+        setText(status, solving ? "Looking for\na solution\u2026"
+                : deadEnd ? "You can\u2019t win\nfrom here"
+                : "Deal " + session.dealNumber() + "\n" + moves() + "   " + time());
+        status.setTextColor(deadEnd && !solving ? CardArt.SELECTED : Color.WHITE);
+        enable(hint, !session.isWon());
         enable(undo, session.canUndo());
         enable(redo, session.canRedo());
+
+        // While it is being worked out, the usual buttons stay, along with the message.
+        boolean solution = assist.canStep();
+        mainBar.setVisibility(solution ? View.GONE : View.VISIBLE);
+        solutionBar.setVisibility(solution ? View.VISIBLE : View.GONE);
+        setText(playPause, assist.isPlaying() ? "Pause" : "Play");
+        setText(speed, switch (settings.speed) {
+            case SLOW -> "Slow";
+            case NORMAL -> "Normal";
+            case FAST -> "Fast";
+        });
+    }
+
+    private String moves() {
+        return session.moveCount() + (session.moveCount() == 1 ? " move" : " moves");
     }
 
     private String time() {
         return DateUtils.formatElapsedTime(session.elapsedMillis() / 1000);
     }
 
-    // --- buttons and dialogs ---
-
-    private Button button(String text, Runnable action) {
-        Button button = new Button(this, null, android.R.attr.borderlessButtonStyle);
-        button.setText(text);
-        button.setAllCaps(false);
-        button.setTextColor(Color.WHITE);
-        button.setTextSize(16);
-        button.setMinWidth(dp(64));
-        button.setMinimumWidth(dp(64));
-        button.setOnClickListener(view -> action.run());
-        button.setLayoutParams(new LinearLayout.LayoutParams(
-                LayoutParams.WRAP_CONTENT, LayoutParams.MATCH_PARENT));
-        return button;
+    private static void setText(TextView view, String text) {
+        if (!text.contentEquals(view.getText())) {
+            view.setText(text);
+        }
     }
 
     private static void enable(View button, boolean enabled) {
@@ -202,60 +353,99 @@ public final class MainActivity extends Activity implements TableView.Listener {
         button.setAlpha(enabled ? 1 : 0.4f);
     }
 
-    private void chooseNew() {
-        boolean losing = session.wasPlayed() && !session.isWon();
-        new AlertDialog.Builder(this)
-                .setTitle(losing ? "Give up this game?" : "New game")
-                .setItems(new String[] {"Random deal", "Choose a deal\u2026", "Restart this deal"},
-                        (dialog, which) -> {
-                            switch (which) {
-                                case 0 -> start(randomNumber());
-                                case 1 -> chooseNumber();
-                                default -> start(session.dealNumber());
-                            }
-                        })
-                .setNegativeButton("Cancel", null)
-                .show();
+    // --- buttons ---
+
+    private View makeMainBar() {
+        LinearLayout bar = new LinearLayout(this);
+        bar.setGravity(Gravity.CENTER_VERTICAL);
+        menu = button(bar, "Menu", 0, this::showMenu);
+        status = new TextView(this);
+        status.setGravity(Gravity.CENTER);
+        status.setMaxLines(2);
+        status.setAutoSizeTextTypeWithDefaults(TextView.AUTO_SIZE_TEXT_TYPE_UNIFORM);
+        bar.addView(status, new LinearLayout.LayoutParams(0, dp(44), 1));
+        hint = button(bar, "Hint", 0, () -> {
+            assist.hint();
+            tick();
+        });
+        undo = button(bar, "Undo", 0, table::undo);
+        redo = button(bar, "Redo", 0, table::redo);
+        return bar;
     }
 
-    private void chooseNumber() {
-        EditText number = new EditText(this);
-        number.setInputType(InputType.TYPE_CLASS_NUMBER);
-        number.setFilters(new InputFilter[] {new InputFilter.LengthFilter(7)});
-        number.setHint("1 to " + Deals.MAX);
-        FrameLayout frame = new FrameLayout(this);
-        frame.setPadding(dp(20), dp(8), dp(20), 0);
-        frame.addView(number);
-        AlertDialog dialog = new AlertDialog.Builder(this)
-                .setTitle("Choose a deal")
-                .setView(frame)
-                .setPositiveButton("Play", (shown, which) -> start(dealIn(number.getText())))
-                .setNegativeButton("Cancel", null)
-                .create();
-        dialog.getWindow().setSoftInputMode(
-                WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_VISIBLE);
-        dialog.show();
-        number.requestFocus();
-        Button play = dialog.getButton(DialogInterface.BUTTON_POSITIVE);
-        play.setEnabled(false);
-        number.addTextChangedListener(new TextWatcher() {
-            @Override
-            public void beforeTextChanged(CharSequence text, int start, int count, int after) {}
+    private View makeSolutionBar() {
+        LinearLayout bar = new LinearLayout(this);
+        playPause = button(bar, "Pause", 1, () -> {
+            assist.playOrPause();
+            tick();
+        });
+        next = button(bar, "Next", 1, () -> {
+            assist.pause();
+            assist.step();
+            refresh();
+        });
+        next.setContentDescription("Next move");
+        speed = button(bar, "Normal", 1, () -> {
+            Settings.Speed[] all = Settings.Speed.values();
+            settings.speed = all[(settings.speed.ordinal() + 1) % all.length];
+            assist.setSpeed(settings.speed);
+            save("settings", settings.save());
+            refresh();
+        });
+        speed.setStateDescription("Speed");
+        button(bar, "Take over", 1.4f, () -> {
+            assist.stopSolution();
+            refresh();
+        });
+        return bar;
+    }
 
-            @Override
-            public void onTextChanged(CharSequence text, int start, int before, int count) {}
+    /** Adds a button. Without a weight, it is as wide as its text. */
+    private Button button(LinearLayout bar, String text, float weight, Runnable action) {
+        Button button = new Button(this, null, android.R.attr.borderlessButtonStyle);
+        button.setText(text);
+        button.setAllCaps(false);
+        button.setMaxLines(1);
+        button.setTextColor(Color.WHITE);
+        button.setTextSize(16);
+        button.setMinWidth(dp(56));
+        button.setMinimumWidth(dp(56));
+        button.setPadding(dp(8), 0, dp(8), 0);
+        button.setOnClickListener(view -> action.run());
+        bar.addView(button, new LinearLayout.LayoutParams(
+                weight == 0 ? LayoutParams.WRAP_CONTENT : 0, LayoutParams.MATCH_PARENT, weight));
+        return button;
+    }
 
-            @Override
-            public void afterTextChanged(Editable text) {
-                play.setEnabled(dealIn(text) != 0);
-            }
+    private void showMenu() {
+        PopupMenu popup = new PopupMenu(new ContextThemeWrapper(this,
+                isDark() ? android.R.style.Theme_DeviceDefault
+                        : android.R.style.Theme_DeviceDefault_Light), menu);
+        add(popup, "New game", () -> ask(randomNumber()));
+        add(popup, "Choose a deal\u2026", () -> dialogs().chooseDeal(this::ask));
+        add(popup, "Restart this deal", () -> ask(session.dealNumber()));
+        if (!session.isWon()) {
+            add(popup, "Show solution", () -> {
+                assist.showSolution();
+                tick();
+            });
+        }
+        add(popup, "Statistics", () -> dialogs().statistics(statistics,
+                () -> setStatistics(Statistics.NONE)));
+        add(popup, "Preferences", () -> dialogs().preferences(settings, this::applySettings));
+        add(popup, "About", () -> dialogs().about());
+        popup.show();
+    }
+
+    private static void add(PopupMenu popup, String text, Runnable action) {
+        popup.getMenu().add(text).setOnMenuItemClickListener(item -> {
+            action.run();
+            return true;
         });
     }
 
-    /** The deal number typed, or 0 if there is no such deal. */
-    private static int dealIn(CharSequence text) {
-        int number = text.length() == 0 ? 0 : Integer.parseInt(text.toString());
-        return number <= Deals.MAX ? number : 0;
+    private Dialogs dialogs() {
+        return new Dialogs(this, isDark());
     }
 
     private int dp(int size) {

@@ -15,6 +15,7 @@ a store. Only Android 17 and newer is supported.
 | `android/core/` | Rules, saved games and solver. Plain Java, no Android. |
 | `android/speedtest/` | A small app that times the solver on the phone |
 | `android/app/` | The Android app: touch, drawing and the screen |
+| `android/make_courts.py` | Converts the court card pictures from SVG |
 | `android/make_vectors.py` | Writes expected results from the Python version |
 
 - **The Python version is the reference.** It writes files of deals, moves and results,
@@ -37,7 +38,7 @@ a game in progress.
 - Memory peaked at 199 of the 256 MB allowed, including garbage not yet collected. So the
   game must run only one search at a time, and treat running out of memory as giving up.
 
-### 3. Playable game (written, being tried on the phone)
+### 3. Playable game (done)
 - Readability was the biggest risk, as eight columns upright leave each card about 8 mm
   wide. An early table with large corner numbers was tried on the phone first.
 - Tap cards to select them, then tap where they go, or drag them. Double tap a card to send
@@ -46,9 +47,12 @@ a game in progress.
 - Safe cards go home by themselves, one at a time, and count as moves.
 - Saved after every move, as Android can close the app at any time.
 
-### 4. Everything else
-Hints, solution playback, dead-end warnings, statistics, preferences, card sets, dark
-mode and TalkBack. Card pictures are converted from SVG, which Android can't draw.
+### 4. Everything else (written, to be tried on the phone)
+- Hints, solution playback, dead-end warnings, statistics, preferences, dark mode and
+  TalkBack, all working as on the desktop. A menu holds what doesn't fit on the buttons.
+- Leaving a game asks first, instead of offering a way back afterwards.
+- The Kennard and Fomin sets keep the large corners, and use the upper half of each court
+  picture beneath them. Whole cards would have corner numbers about 1 mm tall.
 
 ### 5. Release
 App icon, and signing with a key that is kept out of the repository and backed up.

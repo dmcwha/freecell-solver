@@ -69,6 +69,11 @@ public final class Session {
         return canUndo() || canRedo();
     }
 
+    /** Whether leaving it now would count as a loss. */
+    public boolean wouldBeLost() {
+        return wasPlayed() && !isWon() && !counted && !assisted;
+    }
+
     /** The selected cards, or null. */
     public Selection selection() {
         return selection;
@@ -274,7 +279,7 @@ public final class Session {
         return line.substring(name.length() + 1);
     }
 
-    private static boolean yesOrNo(String text) {
+    static boolean yesOrNo(String text) {
         return switch (text) {
             case "true" -> true;
             case "false" -> false;

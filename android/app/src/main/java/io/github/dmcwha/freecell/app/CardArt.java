@@ -1,5 +1,7 @@
 package io.github.dmcwha.freecell.app;
 
+import android.content.res.Resources;
+import android.graphics.Bitmap;
 import android.graphics.Canvas;
 import android.graphics.Paint;
 import android.graphics.Path;
@@ -7,16 +9,21 @@ import android.graphics.Rect;
 import android.graphics.Typeface;
 import io.github.dmcwha.freecell.Cards;
 import io.github.dmcwha.freecell.Layout;
+import io.github.dmcwha.freecell.Settings;
 
 /** Draws cards as simple shapes, with the rank and suit as big as the uncovered strip allows. */
 final class CardArt {
     private static final int RED = 0xffc01c28;
     private static final int BLACK = 0xff241f31;
     private static final int PAPER = 0xffffffff;
+    private static final int DARK_PAPER = 0xffdedcd8;
     private static final int COURT = 0xfff6f0dc;
+    private static final int DARK_COURT = 0xffcfc7ac;
+    private static final int SHADE = 0x21000000; // over pictures, in the dark theme
     private static final int EDGE = 0x73000000;
     private static final int MARK = 0x48ffffff;
-    private static final int SELECTED = 0xfff8e45c;
+    static final int SELECTED = 0xfff8e45c;
+    static final int HINT = 0xffff7800;
     private static final float CORNER = 0.07f; // these are all shares of card width
     private static final float RANK_SIZE = 0.6f;
     private static final float RANK_WIDTH = 0.46f; // the most that fits beside the suit
@@ -28,19 +35,29 @@ final class CardArt {
     private final float width;
     private final float height;
 
-    CardArt(float width, float height) {
+    private final boolean dark;
+    private final Courts courts;
+
+    CardArt(Resources resources, float width, float height, boolean dark, Settings.Cards cards) {
         this.width = width;
         this.height = height;
+        this.dark = dark;
+        courts = Courts.load(resources, cards, width * 0.9f,
+                height * (1 - Layout.FAN) - width * 0.06f);
+        paint.setFilterBitmap(true);
         paint.setTypeface(Typeface.create("sans-serif", Typeface.BOLD));
     }
 
     /** Shown is how much of the card is uncovered. The corner shrinks to fit a thin strip. */
     void drawCard(Canvas canvas, int card, float x, float y, float shown) {
-        box(canvas, x, y, PAPER, Paint.Style.FILL);
+        box(canvas, x, y, dark ? DARK_PAPER : PAPER, Paint.Style.FILL);
         int ink = Cards.isRed(card) ? RED : BLACK;
         float strip = height * Layout.FAN;
-        if (Cards.rank(card) > 10) {
-            paint.setColor(COURT);
+        boolean pictured = Cards.rank(card) > 10 && courts != null;
+        if (pictured) {
+            drawCourt(canvas, courts.of(card), x, y + strip);
+        } else if (Cards.rank(card) > 10) {
+            paint.setColor(dark ? DARK_COURT : COURT);
             canvas.drawRect(x + width * 0.1f, y + strip, x + width * 0.9f,
                     y + height - width * 0.1f, paint);
         }
@@ -53,9 +70,25 @@ final class CardArt {
         float small = width * SUIT_SIZE * share;
         drawSuit(canvas, Cards.suit(card), x + width * 0.96f - small, middle - small / 2, small,
                 ink);
+        if (pictured) {
+            return;
+        }
         float big = width * 0.56f;
         drawSuit(canvas, Cards.suit(card), x + (width - big) / 2,
                 y + (strip + height - width * 0.1f - big) / 2, big, ink);
+    }
+
+    private void drawCourt(Canvas canvas, Bitmap picture, float x, float top) {
+        // On whole pixels, as fine lines blur otherwise.
+        int left = Math.round(x + (width - picture.getWidth()) / 2);
+        int down = Math.round(top + (height * (1 - Layout.FAN) - picture.getHeight()) / 2);
+        paint.setColor(0xff000000);
+        canvas.drawBitmap(picture, left, down, paint);
+        if (dark) {
+            paint.setColor(SHADE);
+            canvas.drawRect(left, down, left + picture.getWidth(), down + picture.getHeight(),
+                    paint);
+        }
     }
 
     /** An empty place, with its suit if it is a foundation, or -1. */
@@ -68,9 +101,9 @@ final class CardArt {
     }
 
     /** Outlines cards from the top of one to the bottom of another below it. */
-    void drawMark(Canvas canvas, float x, float top, float lastTop) {
+    void drawMark(Canvas canvas, int colour, float x, float top, float lastTop) {
         float thick = width * 0.06f;
-        paint.setColor(SELECTED);
+        paint.setColor(colour);
         paint.setStyle(Paint.Style.STROKE);
         paint.setStrokeWidth(thick);
         canvas.drawRoundRect(x, top, x + width, lastTop + height, width * CORNER, width * CORNER,

@@ -3,10 +3,12 @@ package io.github.dmcwha.freecell.app;
 import android.animation.ValueAnimator;
 import android.content.Context;
 import android.graphics.Canvas;
+import android.graphics.RectF;
 import android.os.SystemClock;
 import android.view.MotionEvent;
 import android.view.View;
 import android.view.ViewConfiguration;
+import android.view.accessibility.AccessibilityNodeProvider;
 import io.github.dmcwha.freecell.Glide;
 import io.github.dmcwha.freecell.Layout;
 import io.github.dmcwha.freecell.Move;
@@ -14,6 +16,8 @@ import io.github.dmcwha.freecell.Place;
 import io.github.dmcwha.freecell.Position;
 import io.github.dmcwha.freecell.Selection;
 import io.github.dmcwha.freecell.Session;
+import io.github.dmcwha.freecell.Settings;
+import io.github.dmcwha.freecell.Speech;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.HashMap;
@@ -26,6 +30,9 @@ final class TableView extends View {
         /** The game has changed, though cards may still be on their way. */
         void changed();
 
+        /** The player has touched the table. */
+        void touched();
+
         /** Every card has reached its place after a change. */
         void settled();
     }
@@ -34,10 +41,14 @@ final class TableView extends View {
     private static final int NUDGE_MS = 240;
 
     private final Listener listener;
+    private final TableAccess access = new TableAccess(this);
     private final float slop; // how far a finger moves before a tap becomes a drag
     private Session session;
     private Layout layout;
     private CardArt art;
+    private boolean dark;
+    private Settings.Cards cards = Settings.Cards.BASIC;
+    private Move hint;
 
     private Glide glide = STILL;
     private long glideStart;
@@ -65,16 +76,60 @@ final class TableView extends View {
 
     // --- changing the game ---
 
+    Session session() {
+        return session;
+    }
+
     void show(Session next) {
         change(() -> session = next);
+        access.say("Deal " + next.dealNumber());
+    }
+
+    void play(Move move) {
+        changeAloud(() -> session.play(move));
     }
 
     void undo() {
         change(session::undo);
+        access.say("Undone");
     }
 
     void redo() {
         change(session::redo);
+        access.say("Redone");
+    }
+
+    void showHint(Move move) {
+        hint = move;
+        access.say("Hint: " + Speech.describe(session.position(), move));
+        invalidate();
+    }
+
+    void setLook(boolean dark, Settings.Cards cards) {
+        this.dark = dark;
+        this.cards = cards;
+        makeArt();
+        invalidate();
+    }
+
+    void say(String text) {
+        access.say(text);
+    }
+
+    boolean isGliding() {
+        return SystemClock.uptimeMillis() - glideStart < glide.duration();
+    }
+
+    /** Makes a change, then says what moved. */
+    private void changeAloud(Runnable action) {
+        Position before = session.position();
+        change(action);
+        if (!session.position().equals(before)) {
+            int automatic = session.automaticCards().size();
+            access.say(Speech.describe(before, session.lastMove()) + (automatic == 0 ? ""
+                    : ", then " + automatic + (automatic == 1 ? " card" : " cards")
+                            + " to foundations"));
+        }
     }
 
     /** Does something to the game, then glides cards from wherever they were. */
@@ -92,6 +147,7 @@ final class TableView extends View {
         forgetTouch();
         nudged = null;
         lastTapped = null;
+        hint = null;
         action.run();
         from.entrySet().removeIf(entry -> {
             Selection home = Selection.of(session.position(), entry.getKey());
@@ -103,10 +159,21 @@ final class TableView extends View {
         glideStart = now;
         unsettled = true;
         invalidate();
+        access.contentChanged();
         listener.changed();
     }
 
     // --- touch ---
+
+    @Override
+    public boolean dispatchHoverEvent(MotionEvent event) {
+        return access.hover(event) || super.dispatchHoverEvent(event);
+    }
+
+    @Override
+    public AccessibilityNodeProvider getAccessibilityNodeProvider() {
+        return access;
+    }
 
     @Override
     public boolean onTouchEvent(MotionEvent event) {
@@ -116,6 +183,7 @@ final class TableView extends View {
         switch (event.getActionMasked()) {
             case MotionEvent.ACTION_DOWN -> {
                 forgetTouch();
+                listener.touched();
                 downTime = SystemClock.uptimeMillis();
                 downX = event.getX();
                 downY = event.getY();
@@ -152,7 +220,7 @@ final class TableView extends View {
         if (dragging) {
             Place target = dropTarget();
             if (target != null) {
-                change(() -> session.play(new Move(cards.place(), target, cards.count())));
+                play(new Move(cards.place(), target, cards.count()));
             } else {
                 cancelDrag();
             }
@@ -170,23 +238,17 @@ final class TableView extends View {
      * whether or not it was selected before them.
      */
     private void tap(Selection cards) {
-        Selection selected = session.selection();
-        Place place = cards.place();
         boolean twice = cards.equals(lastTapped)
                 && downTime - lastTapTime <= ViewConfiguration.getDoubleTapTimeout();
         lastTapped = null;
         if (twice) {
             session.clearSelection();
-            if (cards.count() == 1 && session.canSendHome(place)) {
-                change(() -> session.sendHome(place));
+            if (cards.count() == 1 && session.canSendHome(cards.place())) {
+                sendHome(cards.place());
             } else {
                 shake(cards);
             }
-        } else if (selected != null && session.position().isLegal(
-                new Move(selected.place(), place, selected.count()))) {
-            change(() -> session.tap(place, cards.count()));
-        } else {
-            session.tap(place, cards.count());
+        } else if (!selectOrMove(cards)) {
             lastTapped = cards;
             lastTapTime = SystemClock.uptimeMillis();
             if (!canPickUp(cards)) {
@@ -194,6 +256,30 @@ final class TableView extends View {
             }
         }
         invalidate();
+    }
+
+    void touchedByReader() {
+        listener.touched();
+    }
+
+    void sendHome(Place place) {
+        changeAloud(() -> session.sendHome(place));
+    }
+
+    /** Selects cards, or moves the selected ones here. True if they moved. */
+    boolean selectOrMove(Selection cards) {
+        Selection selected = session.selection();
+        if (selected != null && session.position().isLegal(
+                new Move(selected.place(), cards.place(), selected.count()))) {
+            changeAloud(() -> session.tap(cards.place(), cards.count()));
+            return true;
+        }
+        session.tap(cards.place(), cards.count());
+        access.say(session.selection() != null
+                ? "Selected " + Speech.describe(session.position(), cards) : "Nothing selected");
+        access.contentChanged();
+        invalidate();
+        return false;
     }
 
     private void shake(Selection cards) {
@@ -229,6 +315,27 @@ final class TableView extends View {
 
     // --- where cards are ---
 
+    /** The cards at a point, or null. */
+    Selection hit(float x, float y) {
+        return layout == null ? null : layout.hit(session.position(), x, y);
+    }
+
+    /** The part of a card that isn't covered, or null before the table has a size. */
+    RectF uncovered(Selection at) {
+        if (layout == null) {
+            return null;
+        }
+        Layout.Spot spot = layout.spot(session.position(), at.place(), at.count());
+        return new RectF(spot.x(), spot.y(), spot.x() + layout.cardWidth(),
+                spot.y() + shown(at));
+    }
+
+    private float shown(Selection at) {
+        return at.count() == 1 ? layout.cardHeight()
+                : layout.spot(session.position(), at.place(), at.count() - 1).y()
+                        - layout.spot(session.position(), at.place(), at.count()).y();
+    }
+
     /** Where a card is drawn at a given time. Home is where it rests. */
     private Layout.Spot spot(int card, Selection home, long now) {
         Layout.Spot rest = layout.spot(session.position(), home.place(), home.count());
@@ -253,9 +360,15 @@ final class TableView extends View {
     protected void onSizeChanged(int width, int height, int oldWidth, int oldHeight) {
         if (width > 0 && height > 0) {
             layout = new Layout(width, height);
-            art = new CardArt(layout.cardWidth(), layout.cardHeight());
+            makeArt();
             glide = STILL; // go straight to the new places
             forgetTouch();
+        }
+    }
+
+    private void makeArt() {
+        if (layout != null) {
+            art = new CardArt(getResources(), layout.cardWidth(), layout.cardHeight(), dark, cards);
         }
     }
 
@@ -289,14 +402,18 @@ final class TableView extends View {
         waiting.sort(Comparator.comparingInt(glide::start).reversed());
         drawCards(canvas, still, now);
         drawCards(canvas, waiting, now);
-        Selection selected = session.selection();
-        if (selected != null) {
-            Layout.Spot first = layout.spot(position, selected.place(), selected.count());
-            Layout.Spot last = layout.spot(position, selected.place(), 1);
-            art.drawMark(canvas, first.x(), first.y(), last.y());
+        if (hint != null) {
+            drawMark(canvas, CardArt.HINT, new Selection(hint.source(), hint.count()));
+            drawMark(canvas, CardArt.HINT, new Selection(hint.dest(), 1));
+        }
+        if (session.selection() != null) {
+            drawMark(canvas, CardArt.SELECTED, session.selection());
         }
         if (dragging) {
-            drawDropTarget(canvas, position);
+            Place target = dropTarget();
+            if (target != null) {
+                drawMark(canvas, CardArt.SELECTED, new Selection(target, 1));
+            }
         }
         drawCards(canvas, moving, now);
 
@@ -357,18 +474,14 @@ final class TableView extends View {
         for (int card : cards) {
             Selection home = Selection.of(position, card);
             Layout.Spot spot = spot(card, home, now);
-            float shown = home.count() == 1 ? layout.cardHeight()
-                    : layout.spot(position, home.place(), home.count() - 1).y()
-                            - layout.spot(position, home.place(), home.count()).y();
-            art.drawCard(canvas, card, spot.x(), spot.y(), shown);
+            art.drawCard(canvas, card, spot.x(), spot.y(), shown(home));
         }
     }
 
-    private void drawDropTarget(Canvas canvas, Position position) {
-        Place target = dropTarget();
-        if (target != null) {
-            Layout.Spot spot = layout.spot(position, target, 1);
-            art.drawMark(canvas, spot.x(), spot.y(), spot.y());
-        }
+    /** Outlines the last cards at a place. */
+    private void drawMark(Canvas canvas, int colour, Selection at) {
+        Layout.Spot first = layout.spot(session.position(), at.place(), at.count());
+        Layout.Spot last = layout.spot(session.position(), at.place(), 1);
+        art.drawMark(canvas, colour, first.x(), first.y(), last.y());
     }
 }
