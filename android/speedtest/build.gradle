@@ -1,0 +1,33 @@
+plugins {
+    id 'com.android.application' version '9.5.3'
+}
+
+android {
+    namespace = 'io.github.dmcwha.freecell.speedtest'
+    compileSdk = 37
+    buildToolsVersion = '37.0.0'
+
+    defaultConfig {
+        applicationId = 'io.github.dmcwha.freecell.speedtest'
+        minSdk = 37
+        targetSdk = 37
+        versionCode = 1
+        versionName = '1'
+    }
+
+    buildTypes {
+        release {
+            // Android runs debug builds more slowly, which would spoil the timings.
+            signingConfig = signingConfigs.debug
+        }
+    }
+
+    compileOptions {
+        sourceCompatibility = JavaVersion.VERSION_17
+        targetCompatibility = JavaVersion.VERSION_17
+    }
+}
+
+dependencies {
+    implementation project(':core')
+}

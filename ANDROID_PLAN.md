@@ -13,6 +13,7 @@ a store. Only Android 17 and newer is supported.
 | Part | Purpose |
 |---|---|
 | `android/core/` | Rules, saved games and solver. Plain Java, no Android. |
+| `android/speedtest/` | A small app that times the solver on the phone |
 | `android/app/` | The Android app (from phase 3) |
 | `android/make_vectors.py` | Writes expected results from the Python version |
 
@@ -26,12 +27,15 @@ a store. Only Android 17 and newer is supported.
 Cards, Microsoft deals, legal moves, undo and redo, automatic moves, timer, and saving
 a game in progress.
 
-### 2. Solver
+### 2. Solver (done)
 - Wins deals 1-1000 and proves the eight impossible deals.
 - Written, and gives the same answers and moves as the Python solver. On the desktop with a
   256 MB limit, deals 1-6000 took 1 ms each at the median and 2 seconds at worst. Only deal
   2172 reached the 500,000-position limit.
-- **Decision point:** measure speed and memory on the phone before building on it.
+- **Decision: build on it.** Two runs on the phone over deals 1-1000 and the four hardest of
+  1-6000 took 1 ms at the median, 70 ms or less for 99%, and 1.8 seconds at worst.
+- Memory peaked at 199 of the 256 MB allowed, including garbage not yet collected. So the
+  game must run only one search at a time, and treat running out of memory as giving up.
 
 ### 3. Playable game
 - First, an early table to try on the phone: **readability is the biggest risk**. Eight
@@ -65,6 +69,11 @@ Then, from a normal Fedora terminal with the phone plugged in:
 Needs a Java 21 development kit and Gradle 9. From `android/`:
 
     gradle :core:test
+
+The apps also need Google's Android tools: platform 37.0 and build tools 37.0.0. Set
+`ANDROID_HOME` to their folder, or they are left out of the build:
+
+    gradle :speedtest:assembleRelease
 
 After changing the rules in the Python version, write the expected results again from
 the project folder, and make the Java version match:
