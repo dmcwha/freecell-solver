@@ -28,6 +28,9 @@ a game in progress.
 
 ### 2. Solver
 - Wins deals 1-1000 and proves the eight impossible deals.
+- Written, and gives the same answers and moves as the Python solver. On the desktop with a
+  256 MB limit, deals 1-6000 took 1 ms each at the median and 2 seconds at worst. Only deal
+  2172 reached the 500,000-position limit.
 - **Decision point:** measure speed and memory on the phone before building on it.
 
 ### 3. Playable game

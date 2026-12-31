@@ -13,7 +13,9 @@ dependencies {
     testRuntimeOnly 'org.junit.platform:junit-platform-launcher'
 }
 
-test {
+tasks.withType(Test).configureEach {
+    // About what a phone allows an app, so that using too much memory shows up here.
+    maxHeapSize = '256m'
     useJUnitPlatform()
     testLogging {
         events 'failed'

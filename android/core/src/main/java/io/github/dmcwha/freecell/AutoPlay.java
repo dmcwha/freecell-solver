@@ -11,19 +11,22 @@ public final class AutoPlay {
      * foundation instead: both suits of the other colour are within two ranks below,
      * and the other suit of the same colour within three.
      */
-    static boolean isSafe(int card, Position position) {
-        int rank = Cards.rank(card);
-        int suit = Cards.suit(card);
-        if (position.top(suit) != rank - 1) {
-            return false;
-        }
-        for (int other = 0; other < Position.SUITS; other++) {
-            boolean sameColour = Cards.isRed(other) == Cards.isRed(card);
-            if (other != suit && position.top(other) < rank - (sameColour ? 3 : 2)) {
-                return false;
-            }
-        }
-        return true;
+    static boolean isSafe(int card, int clubs, int diamonds, int hearts, int spades) {
+        int below = Cards.rank(card) - 1;
+        return switch (Cards.suit(card)) {
+            case Cards.CLUBS -> clubs == below
+                    && diamonds >= below - 1 && hearts >= below - 1 && spades >= below - 2;
+            case Cards.DIAMONDS -> diamonds == below
+                    && clubs >= below - 1 && spades >= below - 1 && hearts >= below - 2;
+            case Cards.HEARTS -> hearts == below
+                    && clubs >= below - 1 && spades >= below - 1 && diamonds >= below - 2;
+            default -> spades == below
+                    && diamonds >= below - 1 && hearts >= below - 1 && clubs >= below - 2;
+        };
+    }
+
+    private static boolean isSafe(int card, Position position) {
+        return isSafe(card, position.top(0), position.top(1), position.top(2), position.top(3));
     }
 
     /** A move that sends a safe card home, or null if there is none. */

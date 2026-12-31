@@ -72,4 +72,20 @@ class SameAsPythonTest {
         }
         assertTrue(checked > 1000);
     }
+
+    @Test
+    void solutions() throws IOException {
+        List<String> lines = lines("solutions.txt");
+        for (int i = 0; i < lines.size(); i += 4) {
+            Position start = Boards.parsePosition(lines.get(i).substring("start ".length()));
+            int limit = Integer.parseInt(lines.get(i + 1).substring("limit ".length()));
+            Solver.Result result = new Solver().maxPositions(limit).solve(start);
+            String where = "line " + (i + 1);
+            assertEquals(lines.get(i + 2),
+                    "answer " + result.status() + " " + result.positions(), where);
+            assertEquals(lines.get(i + 3), "moves " + result.moves().stream()
+                    .map(Move::toString).collect(Collectors.joining(" ")), where);
+        }
+        assertTrue(lines.size() > 150);
+    }
 }

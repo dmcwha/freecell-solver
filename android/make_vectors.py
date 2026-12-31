@@ -92,8 +92,30 @@ def games():
     return lines
 
 
+def solutions():
+    """Solver results: the start, the limit, the answer, positions searched, moves."""
+    starts = [(deal(n), 500_000) for n in [*range(1, 21), 617, 781948]]
+    starts.append((deal(11982), 500))
+    for number in range(100, 120):  # from the middle of aimless games
+        rng = random.Random(number)
+        position = deal(number)
+        for _ in range(12):
+            moves = position.legal_moves()
+            if moves:
+                position = position.apply(rng.choice(moves))
+        starts.append((position, 2000))
+    lines = []
+    for position, limit in starts:
+        result = solve(position, max_positions=limit)
+        lines += [f"start {position_text(position)}", f"limit {limit}",
+                  f"answer {result.status.name} {result.positions}",
+                  "moves " + " ".join(map(move_text, result.moves))]
+    return lines
+
+
 def write(folder=FOLDER):
-    for name, lines in (("deals.txt", deals()), ("games.txt", games())):
+    for name, lines in (("deals.txt", deals()), ("games.txt", games()),
+                        ("solutions.txt", solutions())):
         (Path(folder) / name).write_text("\n".join(lines) + "\n")
 
 
