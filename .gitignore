@@ -10,6 +10,7 @@ dist/
 .vscode/
 android/.gradle/
 android/**/build/
+android/**/bin/
 android/local.properties
 *.apk
 *.jks
