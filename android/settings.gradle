@@ -18,5 +18,5 @@ include 'core'
 
 // The rules and solver can be built and tested without Google's Android tools.
 if (System.getenv('ANDROID_HOME') || file('local.properties').exists()) {
-    include 'speedtest'
+    include 'app', 'speedtest'
 }

@@ -14,7 +14,7 @@ a store. Only Android 17 and newer is supported.
 |---|---|
 | `android/core/` | Rules, saved games and solver. Plain Java, no Android. |
 | `android/speedtest/` | A small app that times the solver on the phone |
-| `android/app/` | The Android app (from phase 3) |
+| `android/app/` | The Android app. For now, a table for judging readability |
 | `android/make_vectors.py` | Writes expected results from the Python version |
 
 - **The Python version is the reference.** It writes files of deals, moves and results,
@@ -73,7 +73,7 @@ Needs a Java 21 development kit and Gradle 9. From `android/`:
 The apps also need Google's Android tools: platform 37.0 and build tools 37.0.0. Set
 `ANDROID_HOME` to their folder, or they are left out of the build:
 
-    gradle :speedtest:assembleRelease
+    gradle :app:assembleRelease :speedtest:assembleRelease
 
 After changing the rules in the Python version, write the expected results again from
 the project folder, and make the Java version match:
