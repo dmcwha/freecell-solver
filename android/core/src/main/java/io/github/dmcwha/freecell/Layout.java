@@ -1,5 +1,9 @@
 package io.github.dmcwha.freecell;
 
+import java.util.List;
+import java.util.stream.IntStream;
+import java.util.stream.Stream;
+
 /**
  * Where cards sit on a table of a given size.
  *
@@ -17,6 +21,11 @@ public final class Layout {
 
     /** The top left corner of a card. */
     public record Spot(float x, float y) {}
+
+    private static final List<Place> PLACES = Stream.of(Place.Kind.values())
+            .flatMap(kind -> IntStream.range(0, kind == Place.Kind.COLUMN ? Position.COLUMNS : 4)
+                    .mapToObj(i -> new Place(kind, i)))
+            .toList();
 
     private final boolean sideways;
     private final float height;
@@ -66,6 +75,45 @@ public final class Layout {
         }
         int slot = place.index() + (cell ? 0 : Position.CELLS);
         return new Spot(left + slot * step, gap);
+    }
+
+    /** The cards at a point, from the one touched to the last on top of it, or null. */
+    public Selection hit(Position position, float x, float y) {
+        for (Place place : PLACES) {
+            Spot last = spot(position, place, 1);
+            // Up to half way to the next column counts too, as fingers are wide.
+            if (x < last.x - gap / 2 || x >= last.x + cardWidth + gap / 2
+                    || y >= last.y + cardHeight) {
+                continue;
+            }
+            int size = place.kind() == Place.Kind.COLUMN ? position.columnSize(place.index()) : 1;
+            for (int count = 1; count <= Math.max(1, size); count++) {
+                if (y >= spot(position, place, count).y) {
+                    return new Selection(place, count);
+                }
+            }
+        }
+        return null;
+    }
+
+    /** The allowed place that a card dragged to x, y covers most, or null. */
+    public Place drop(float x, float y, List<Place> allowed) {
+        Place best = null;
+        float most = 0;
+        for (Place place : allowed) {
+            boolean column = place.kind() == Place.Kind.COLUMN;
+            Spot spot = column ? new Spot(columnsX + place.index() * (cardWidth + gap), columnsY)
+                    : spot(null, place, 1);
+            float bottom = column ? height : spot.y + cardHeight; // anywhere down a column
+            float wide = cardWidth - Math.abs(x - spot.x);
+            float high = Math.min(y + cardHeight, bottom) - Math.max(y, spot.y);
+            float covered = Math.max(0, wide) * Math.max(0, high);
+            if (covered > most) {
+                best = place;
+                most = covered;
+            }
+        }
+        return best;
     }
 
     /** The distance between cards in a column, squeezed if it is a long one. */

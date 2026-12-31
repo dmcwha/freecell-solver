@@ -70,8 +70,12 @@ class SessionTest {
     @Test
     void sendingHome() {
         Session s = on(board("AH", tops(0, 0, 0, 0), "5H AS"));
+        assertTrue(s.canSendHome(Place.parse("c0")));
         assertTrue(s.sendHome(Place.parse("c0")));
         assertTrue(s.sendHome(Place.parse("f0")));
+        assertFalse(s.canSendHome(Place.parse("c0")));
+        assertFalse(s.canSendHome(Place.parse("c4")));
+        assertFalse(s.canSendHome(Place.parse("h2")));
         assertFalse(s.sendHome(Place.parse("c0")));
         assertFalse(s.sendHome(Place.parse("f1")));
         assertEquals(board("", tops(0, 0, 1, 1), "5H"), s.position());

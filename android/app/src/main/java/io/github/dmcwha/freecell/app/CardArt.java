@@ -16,6 +16,7 @@ final class CardArt {
     private static final int COURT = 0xfff6f0dc;
     private static final int EDGE = 0x73000000;
     private static final int MARK = 0x48ffffff;
+    private static final int SELECTED = 0xfff8e45c;
     private static final float CORNER = 0.07f; // these are all shares of card width
     private static final float RANK_SIZE = 0.6f;
     private static final float RANK_WIDTH = 0.46f; // the most that fits beside the suit
@@ -64,6 +65,17 @@ final class CardArt {
             float size = width * 0.56f;
             drawSuit(canvas, suit, x + (width - size) / 2, y + (height - size) / 2, size, MARK);
         }
+    }
+
+    /** Outlines cards from the top of one to the bottom of another below it. */
+    void drawMark(Canvas canvas, float x, float top, float lastTop) {
+        float thick = width * 0.06f;
+        paint.setColor(SELECTED);
+        paint.setStyle(Paint.Style.STROKE);
+        paint.setStrokeWidth(thick);
+        canvas.drawRoundRect(x, top, x + width, lastTop + height, width * CORNER, width * CORNER,
+                paint);
+        paint.setStyle(Paint.Style.FILL);
     }
 
     private void box(Canvas canvas, float x, float y, int colour, Paint.Style style) {

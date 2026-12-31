@@ -14,7 +14,7 @@ a store. Only Android 17 and newer is supported.
 |---|---|
 | `android/core/` | Rules, saved games and solver. Plain Java, no Android. |
 | `android/speedtest/` | A small app that times the solver on the phone |
-| `android/app/` | The Android app. For now, a table for judging readability |
+| `android/app/` | The Android app: touch, drawing and the screen |
 | `android/make_vectors.py` | Writes expected results from the Python version |
 
 - **The Python version is the reference.** It writes files of deals, moves and results,
@@ -37,11 +37,13 @@ a game in progress.
 - Memory peaked at 199 of the 256 MB allowed, including garbage not yet collected. So the
   game must run only one search at a time, and treat running out of memory as giving up.
 
-### 3. Playable game
-- First, an early table to try on the phone: **readability is the biggest risk**. Eight
-  columns upright leave each card about 8 mm wide, so use large corner numbers.
-- Tap a card to send it to the best available place, or drag it. Undo and Hint at the
-  bottom, within thumb reach. Both orientations. Animations.
+### 3. Playable game (written, being tried on the phone)
+- Readability was the biggest risk, as eight columns upright leave each card about 8 mm
+  wide. An early table with large corner numbers was tried on the phone first.
+- Tap cards to select them, then tap where they go, or drag them. Double tap a card to send
+  it to its foundation. Cards that can't move shake.
+- New, Undo and Redo at the bottom, within thumb reach. Both orientations. Animations.
+- Safe cards go home by themselves, one at a time, and count as moves.
 - Saved after every move, as Android can close the app at any time.
 
 ### 4. Everything else

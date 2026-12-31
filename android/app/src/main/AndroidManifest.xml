@@ -3,7 +3,7 @@
     <application
         android:allowBackup="false"
         android:label="FreeCell"
-        android:theme="@android:style/Theme.DeviceDefault.NoActionBar">
+        android:theme="@style/Theme.FreeCell">
         <activity
             android:name=".MainActivity"
             android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|uiMode"

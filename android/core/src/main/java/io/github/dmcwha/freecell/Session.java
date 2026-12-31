@@ -131,18 +131,28 @@ public final class Session {
         return false;
     }
 
+    /** Whether the playable card at place can go to its foundation. */
+    public boolean canSendHome(Place place) {
+        return homeMove(place) != null;
+    }
+
     /** Moves the playable card at place to its foundation, if it can go. */
     public boolean sendHome(Place place) {
-        int[] cards = position().cardsToMove(place, 1);
-        if (cards == null) {
-            return false;
-        }
-        Move move = new Move(place, Place.foundation(Cards.suit(cards[0])));
-        if (!position().isLegal(move)) {
+        Move move = homeMove(place);
+        if (move == null) {
             return false;
         }
         play(move);
         return true;
+    }
+
+    private Move homeMove(Place place) {
+        int[] cards = position().cardsToMove(place, 1);
+        if (cards == null) {
+            return null;
+        }
+        Move move = new Move(place, Place.foundation(Cards.suit(cards[0])));
+        return position().isLegal(move) ? move : null;
     }
 
     /** Everywhere the last count cards at place may go. */
