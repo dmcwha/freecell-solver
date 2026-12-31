@@ -1,0 +1,69 @@
+# FreeCell for Android: plan
+
+A native Android version of the game in [PLAN.md](PLAN.md), for one phone: a Samsung
+Galaxy S24 FE (6.7 inch, 1080 x 2340) running Android 17. Installed over USB, not from
+a store. Only Android 17 and newer is supported.
+
+## Decisions
+
+- **Java**, with a custom view for the table. The rules, solver and saved-game logic
+  are translated from Python. The GNOME interface is replaced.
+- **Same repository**, under `android/`:
+
+| Part | Purpose |
+|---|---|
+| `android/core/` | Rules, saved games and solver. Plain Java, no Android. |
+| `android/app/` | The Android app (from phase 3) |
+| `android/make_vectors.py` | Writes expected results from the Python version |
+
+- **The Python version is the reference.** It writes files of deals, moves and results,
+  and the Java version must match them exactly.
+- **Tests are written before the code**, as for the desktop version.
+
+## Phases
+
+### 1. Rules (done)
+Cards, Microsoft deals, legal moves, undo and redo, automatic moves, timer, and saving
+a game in progress.
+
+### 2. Solver
+- Wins deals 1-1000 and proves the eight impossible deals.
+- **Decision point:** measure speed and memory on the phone before building on it.
+
+### 3. Playable game
+- First, an early table to try on the phone: **readability is the biggest risk**. Eight
+  columns upright leave each card about 8 mm wide, so use large corner numbers.
+- Tap a card to send it to the best available place, or drag it. Undo and Hint at the
+  bottom, within thumb reach. Both orientations. Animations.
+- Saved after every move, as Android can close the app at any time.
+
+### 4. Everything else
+Hints, solution playback, dead-end warnings, statistics, preferences, card sets, dark
+mode and TalkBack. Card pictures are converted from SVG, which Android can't draw.
+
+### 5. Release
+App icon, and signing with a key that is kept out of the repository and backed up.
+Losing the key would mean uninstalling the app, and losing statistics, to update it.
+
+## Installing on the phone
+
+Once: tap Settings > About phone > Software information > Build number seven times, then
+turn on Settings > Developer options > USB debugging. If that is blocked, turn off
+Settings > Security and privacy > Auto Blocker until finished.
+
+Then, from a normal Fedora terminal with the phone plugged in:
+
+    sudo dnf install android-tools
+    adb devices                    # and tap Allow on the phone
+    adb install -r freecell.apk    # -r updates it, keeping saved data
+
+## Building and testing
+
+Needs a Java 21 development kit and Gradle 9. From `android/`:
+
+    gradle :core:test
+
+After changing the rules in the Python version, write the expected results again from
+the project folder, and make the Java version match:
+
+    PYTHONPATH=src python3 android/make_vectors.py
