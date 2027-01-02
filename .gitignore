@@ -15,3 +15,5 @@ android/local.properties
 *.apk
 *.jks
 *.keystore
+*.p12
+key.properties

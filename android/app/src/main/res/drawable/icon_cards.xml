@@ -1,0 +1,56 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The cards from data/io.github.dmcwha.FreeCell.svg, within the part that is never cropped. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <group
+        android:scaleX="0.5"
+        android:scaleY="0.5"
+        android:translateX="22.6"
+        android:translateY="21.7">
+        <group
+            android:pivotX="46"
+            android:pivotY="100"
+            android:rotation="-13">
+            <path
+                android:fillColor="#000000"
+                android:fillAlpha="0.22"
+                android:pathData="M33,25h38a6,6 0 0 1 6,6v58a6,6 0 0 1 -6,6h-38a6,6 0 0 1 -6,-6v-58a6,6 0 0 1 6,-6z" />
+            <path
+                android:fillColor="#ffffff"
+                android:pathData="M32,22h38a6,6 0 0 1 6,6v58a6,6 0 0 1 -6,6h-38a6,6 0 0 1 -6,-6v-58a6,6 0 0 1 6,-6z" />
+            <group
+                android:scaleX="0.17"
+                android:scaleY="0.17"
+                android:translateX="31"
+                android:translateY="27">
+                <path
+                    android:fillColor="#c01c28"
+                    android:pathData="M50 94C20 66 5 48 5 29 5 14 16 6 28 6 38 6 46 12 50 21 54 12 62 6 72 6 84 6 95 14 95 29 95 48 80 66 50 94Z" />
+            </group>
+        </group>
+        <group
+            android:pivotX="76"
+            android:pivotY="100"
+            android:rotation="9">
+            <path
+                android:fillColor="#000000"
+                android:fillAlpha="0.25"
+                android:pathData="M57.5,32h41.0a6.5,6.5 0 0 1 6.5,6.5v63.0a6.5,6.5 0 0 1 -6.5,6.5h-41.0a6.5,6.5 0 0 1 -6.5,-6.5v-63.0a6.5,6.5 0 0 1 6.5,-6.5z" />
+            <path
+                android:fillColor="#ffffff"
+                android:pathData="M56.5,28h41.0a6.5,6.5 0 0 1 6.5,6.5v63.0a6.5,6.5 0 0 1 -6.5,6.5h-41.0a6.5,6.5 0 0 1 -6.5,-6.5v-63.0a6.5,6.5 0 0 1 6.5,-6.5z" />
+            <group
+                android:scaleX="0.4"
+                android:scaleY="0.4"
+                android:translateX="57"
+                android:translateY="45">
+                <path
+                    android:fillColor="#241f31"
+                    android:pathData="M50 5C75 30 95 44 95 61 95 74 85 81 75 81 66 81 58 77 54 70 55 82 59 90 67 95H33C41 90 45 82 46 70 42 77 34 81 25 81 15 81 5 74 5 61 5 44 25 30 50 5Z" />
+            </group>
+        </group>
+    </group>
+</vector>

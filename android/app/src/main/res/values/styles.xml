@@ -1,6 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <color name="table">#26654b</color>
+    <color name="icon">#2f7d5c</color>
 
     <style name="Theme.FreeCell" parent="@android:style/Theme.DeviceDefault.NoActionBar">
         <item name="android:windowBackground">@color/table</item>

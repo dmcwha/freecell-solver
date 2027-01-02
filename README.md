@@ -38,6 +38,16 @@ script doesn't need `sudo`.
 It was written for Fedora. Other distributions should work if they have recent enough
 versions of the packages above, but the package names will differ.
 
+## Android
+
+There is also an Android version, written in Java for one phone. It needs Android 17 or
+newer and isn't in any app store, so you have to build it and install it over USB.
+[ANDROID_PLAN.md](ANDROID_PLAN.md) explains how.
+
+- Tap cards to select them, then tap where they go, or drag them.
+- Double tap a card to send it to its foundation.
+- Hints, solutions, statistics and preferences work as they do on the desktop.
+
 ## Keyboard shortcuts
 
 | Keys | Action |

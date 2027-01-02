@@ -51,7 +51,7 @@ final class Dialogs {
                 Play FreeCell, with hints and solutions.
 
                 Copyright 2026 David McWha. Free software under the GNU General Public \
-                License, version 3.
+                License, version 3 or later.
 
                 Card pictures, in the public domain: Adrian Kennard (me.uk/cards) and \
                 Dmitry Fomin (Wikimedia Commons).""")

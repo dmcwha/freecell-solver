@@ -14,7 +14,7 @@ a store. Only Android 17 and newer is supported.
 |---|---|
 | `android/core/` | Rules, saved games and solver. Plain Java, no Android. |
 | `android/speedtest/` | A small app that times the solver on the phone |
-| `android/app/` | The Android app: touch, drawing and the screen |
+| `android/app/` | The Android app: touch, drawing and the screens |
 | `android/make_courts.py` | Converts the court card pictures from SVG |
 | `android/make_vectors.py` | Writes expected results from the Python version |
 
@@ -47,16 +47,27 @@ a game in progress.
 - Safe cards go home by themselves, one at a time, and count as moves.
 - Saved after every move, as Android can close the app at any time.
 
-### 4. Everything else (written, to be tried on the phone)
+### 4. Everything else (done)
 - Hints, solution playback, dead-end warnings, statistics, preferences, dark mode and
   TalkBack, all working as on the desktop. A menu holds what doesn't fit on the buttons.
 - Leaving a game asks first, instead of offering a way back afterwards.
 - The Kennard and Fomin sets keep the large corners, and use the upper half of each court
   picture beneath them. Whole cards would have corner numbers about 1 mm tall.
 
-### 5. Release
-App icon, and signing with a key that is kept out of the repository and backed up.
-Losing the key would mean uninstalling the app, and losing statistics, to update it.
+### 5. Release (done, to be tried on the phone)
+- An icon based on the desktop one, with a one-colour version for themed icons.
+- Signed with a key of its own, instead of this computer's debug key. The first update to
+  use it is signed with both, so that the app needn't be uninstalled, which would lose the
+  saved game and statistics.
+
+## The signing key
+
+It is in `~/.local/share/freecell-android-key`, or wherever `FREECELL_KEY` says its
+`key.properties` is, and **must never be added to the repository**. Keep a copy of the
+whole folder somewhere safe. Android only installs an update signed with the same key, so
+losing it would mean uninstalling the app first.
+
+Raise `versionCode` in `android/app/build.gradle` for each release.
 
 ## Installing on the phone
 
@@ -68,7 +79,8 @@ Then, from a normal Fedora terminal with the phone plugged in:
 
     sudo dnf install android-tools
     adb devices                    # and tap Allow on the phone
-    adb install -r freecell.apk    # -r updates it, keeping saved data
+    # -r updates it, keeping saved data
+    adb install -r android/app/build/outputs/apk/release/app-release.apk
 
 ## Building and testing
 
